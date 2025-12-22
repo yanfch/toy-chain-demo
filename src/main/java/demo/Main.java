@@ -1,5 +1,7 @@
 package demo;
 
+import demo.model.Merkle;
+
 import demo.model.Block;
 import demo.model.Crypto;
 import demo.model.Transaction;
@@ -48,15 +50,27 @@ public class Main {
         System.out.println("Mined: " + block2);
         System.out.println("State after block2: " + bc.getState());
 
+        // ---- SPV / Merkle proof demo ----
+        // pick the first transaction from block1
+        Transaction tx = block.getTransactions().get(0);
+        String txId = tx.txId();
+
+        // full node builds a Merkle proof
+        Merkle.Proof proof = bc.getTxProof(block.getHeight(), txId);
+
+        // light client / verifier checks inclusion using txRoot only
+        boolean verified = bc.verifyTxInBlock(block.getHeight(), txId, proof);
+        System.out.println("SPV verify tx in block " + block.getHeight() + ": " + verified);
+
         System.out.println("State: " + bc.getState());
     }
 
-    private static Transaction buildSignedTx(BigInteger fromPricate, ECPoint fromPublic, String from, String to, long amount, long nonce) {
+    private static Transaction buildSignedTx(BigInteger fromPrivate, ECPoint fromPublic, String from, String to, long amount, long nonce) {
         String pubHex = Blockchain.pubKeyHex(fromPublic);
 
         // 注意：签名内容必须与 Transaction.signingHash32() 一致
         var tmp = new Transaction(from, to, amount, nonce, pubHex, "");
-        String sig = Crypto.sign(fromPricate, tmp.signingHash32());
+        String sig = Crypto.sign(fromPrivate, tmp.signingHash32());
         return new Transaction(from, to, amount, nonce, pubHex, sig);
     }
 

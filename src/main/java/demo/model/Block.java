@@ -1,5 +1,6 @@
 package demo.model;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -13,14 +14,17 @@ public class Block {
     private final String parentHash;
     private final long timestamp;
     private final List<Transaction> transactions;
+    private final Merkle.Hash32 txRoot; // hex string of 32 bytes;
+
     public long nonce; // for PoW
     public String hash; // cached
 
-    public Block(long height, String parentHash, long timestamp, List<Transaction> transactions) {
+    public Block(long height, String parentHash, long timestamp, List<Transaction> transactions, Merkle.Hash32 txRoot) {
         this.height = height;
         this.parentHash = parentHash;
         this.timestamp = timestamp;
         this.transactions = transactions;
+        this.txRoot = txRoot;
         this.nonce = 0;
         this.hash = "";
     }
@@ -33,17 +37,21 @@ public class Block {
         return hash;
     }
 
+    public Merkle.Hash32 getTxRoot() {
+        return txRoot;
+    }
+
     public List<Transaction> getTransactions() {
         return transactions;
     }
 
     public String computeHash() {
-        StringBuilder sb = new StringBuilder();
-        sb.append(height).append(SPLIT).append(parentHash).append(SPLIT).append(timestamp).append(SPLIT).append(nonce);
-        for (Transaction tx : transactions) {
-            sb.append(SPLIT).append(tx.txId());
-        }
-        return Crypto.sha256Hex(sb.toString());
+        String sb = height +
+            SPLIT + parentHash +
+            SPLIT + timestamp +
+            SPLIT + nonce +
+            SPLIT + Arrays.toString(txRoot.bytes());
+        return Crypto.sha256Hex(sb);
     }
 
     @Override

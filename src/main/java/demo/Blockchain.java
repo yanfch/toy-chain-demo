@@ -1,9 +1,6 @@
 package demo;
 
-import demo.model.Block;
-import demo.model.Crypto;
-import demo.model.State;
-import demo.model.Transaction;
+import demo.model.*;
 import org.bouncycastle.math.ec.ECPoint;
 
 import java.util.ArrayList;
@@ -15,7 +12,7 @@ import java.util.List;
  */
 public class Blockchain {
 
-    private final List<Block> chain = new ArrayList<>();
+    private final List<Block> blocks = new ArrayList<>();
     private final List<Transaction> mempool = new ArrayList<>();
     private State state = new State();
 
@@ -25,9 +22,10 @@ public class Blockchain {
     public Blockchain(int difficulty) {
         this.difficulty = Math.max(0, difficulty);
         // genesis
-        Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of());
+        var emptyRoot = Merkle.merkleRoot(List.of());
+        Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot);
         genesis.hash = genesis.computeHash();
-        chain.add(genesis);
+        blocks.add(genesis);
     }
 
     public State getState() {
@@ -35,11 +33,11 @@ public class Blockchain {
     }
 
     public Block tip() {
-        return chain.getLast();
+        return blocks.getLast();
     }
 
     public List<Block> blocks() {
-        return List.copyOf(chain);
+        return List.copyOf(blocks);
     }
 
     /** for demo */
@@ -57,7 +55,13 @@ public class Blockchain {
     /** 挖一个块：把 mempool 打包并执行 */
     public Block mineBlock() {
         long height = tip().getHeight() + 1;
-        Block block = new Block(height, tip().getHash(), System.currentTimeMillis(), List.copyOf(mempool));
+
+        List<Merkle.Hash32> leaves = mempool.stream()
+            .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))
+            .toList();
+        var root = Merkle.merkleRoot(leaves);
+
+        Block block = new Block(height, tip().getHash(), System.currentTimeMillis(), List.copyOf(mempool), root);
 
         if (difficulty > 0) {
             String prefix = "0".repeat(difficulty);
@@ -81,7 +85,7 @@ public class Blockchain {
             applyTransaction(transaction, next);
         }
         // append
-        chain.add(block);
+        blocks.add(block);
         state = next;
         mempool.clear();
         return block;
@@ -122,6 +126,27 @@ public class Blockchain {
 
     public static String pubKeyHex(ECPoint pub) {
         return HexFormat.of().formatHex(pub.getEncoded(true));
+    }
+
+    public boolean verifyTxInBlock(long height, String txId, Merkle.Proof proof) {
+        Block block = blocks().get((int) height);
+        return Merkle.verifyTxInBlock(txId, proof, block.getTxRoot());
+    }
+
+    public Merkle.Proof getTxProof(long height, String txId) {
+        Block block = blocks().get((int) height);
+
+        List<Merkle.Hash32> leaves = block.getTransactions().stream()
+            .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))
+            .toList();
+
+        for (int i = 0; i < leaves.size(); i++) {
+            if (block.getTransactions().get(i).txId().equals(txId)) {
+                return Merkle.buildProof(leaves, i);
+            }
+        }
+
+        throw new IllegalArgumentException("tx not found in block");
     }
 
 }
