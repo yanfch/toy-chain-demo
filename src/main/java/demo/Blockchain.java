@@ -3,16 +3,19 @@ package demo;
 import demo.model.*;
 import org.bouncycastle.math.ec.ECPoint;
 
-import java.util.ArrayList;
-import java.util.HexFormat;
-import java.util.List;
+import java.util.*;
 
 /**
  * @author yanfucheng created on 2025-12-19
  */
 public class Blockchain {
 
-    private final List<Block> blocks = new ArrayList<>();
+    private final Map<String, Block> blocksByHash = new HashMap<>();
+    private final Map<String, List<String>> childrenByHash = new HashMap<>();
+    private final Map<String, Long> scoreByHash = new HashMap<>();
+    private final Map<String, Long> faucetBalances = new HashMap<>();
+    private String bestTipHash;
+
     private final List<Transaction> mempool = new ArrayList<>();
     private State state = new State();
 
@@ -25,7 +28,10 @@ public class Blockchain {
         var emptyRoot = Merkle.merkleRoot(List.of());
         Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot);
         genesis.hash = genesis.computeHash();
-        blocks.add(genesis);
+        blocksByHash.put(genesis.hash, genesis);
+        childrenByHash.put(genesis.hash, new ArrayList<>());
+        scoreByHash.put(genesis.hash, 0L);
+        bestTipHash = genesis.hash;
     }
 
     public State getState() {
@@ -33,16 +39,17 @@ public class Blockchain {
     }
 
     public Block tip() {
-        return blocks.getLast();
+        return blocksByHash.get(bestTipHash);
     }
 
     public List<Block> blocks() {
-        return List.copyOf(blocks);
+        return List.copyOf(blocksByHash.values());
     }
 
     /** for demo */
     public void faucet(String address, long amount) {
         state.credit(address, amount);
+        faucetBalances.merge(address, amount, Long::sum);
     }
 
     public void submitTransaction(Transaction transaction) {
@@ -53,15 +60,16 @@ public class Blockchain {
     }
 
     /** 挖一个块：把 mempool 打包并执行 */
-    public Block mineBlock() {
-        long height = tip().getHeight() + 1;
+    public Block mineOnTip() {
+        Block parent = tip();
+        long height = parent.getHeight() + 1;
 
         List<Merkle.Hash32> leaves = mempool.stream()
             .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))
             .toList();
         var root = Merkle.merkleRoot(leaves);
 
-        Block block = new Block(height, tip().getHash(), System.currentTimeMillis(), List.copyOf(mempool), root);
+        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root);
 
         if (difficulty > 0) {
             String prefix = "0".repeat(difficulty);
@@ -85,10 +93,113 @@ public class Blockchain {
             applyTransaction(transaction, next);
         }
         // append
-        blocks.add(block);
-        state = next;
+        addBlock(block);
         mempool.clear();
         return block;
+    }
+
+    /** 挖块：指定 parent（用于模拟 fork） */
+    public Block mineOn(String parentHash) {
+        Block parent = blocksByHash.get(parentHash);
+        if (parent == null) {
+            throw new IllegalArgumentException("unknown parent: " + parentHash);
+        }
+        long height = parent.getHeight() + 1;
+
+        List<Merkle.Hash32> leaves = mempool.stream()
+            .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))
+            .toList();
+        var root = Merkle.merkleRoot(leaves);
+
+        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root);
+
+        if (difficulty > 0) {
+            String prefix = "0".repeat(difficulty);
+            while (true) {
+                String h = block.computeHash();
+                if (h.startsWith(prefix)) {
+                    block.hash = h;
+                    break;
+                }
+                block.nonce++;
+            }
+        } else {
+            block.hash = block.computeHash();
+        }
+
+        addBlock(block);
+        mempool.clear();
+        return block;
+    }
+
+    public void addBlock(Block block) {
+        blocksByHash.put(block.getHash(), block);
+        childrenByHash.computeIfAbsent(block.getParentHash(), k -> new ArrayList<>()).add(block.getHash());
+
+        if (!blocksByHash.containsKey(block.getParentHash())) {
+            // orphan block：先缓存，等待 parent 到来
+            return;
+        }
+        // parent exists: compute score and try to extend chain
+        Long parentScore = scoreByHash.getOrDefault(block.getParentHash(), -1L);
+        long score = parentScore + 1;
+        scoreByHash.put(block.getHash(), score);
+
+        if (bestTipHash == null || score > scoreByHash.get(bestTipHash)) {
+            bestTipHash = block.getHash();
+            recomputeState();
+            processOrphans(block.getHash());
+        }
+    }
+
+    /** 当某个 parent 到达后，递归处理之前缓存的 orphan 子块 */
+    private void processOrphans(String parentHash) {
+        List<String> children = childrenByHash.get(parentHash);
+        if (children == null) return;
+
+        for (String childHash : children) {
+            if (scoreByHash.containsKey(childHash)) {
+                continue; // already processed
+            }
+            Block child = blocksByHash.get(childHash);
+            if (child == null) {
+                continue;
+            }
+            long parentScore = scoreByHash.getOrDefault(parentHash, -1L);
+            if (parentScore < 0) continue;
+
+            long score = parentScore + 1;
+            scoreByHash.put(childHash, score);
+
+            if (bestTipHash == null || score > scoreByHash.get(bestTipHash)) {
+                bestTipHash = childHash;
+                recomputeState();
+            }
+            // 递归处理更深层 orphan
+            processOrphans(childHash);
+        }
+    }
+
+    private void recomputeState() {
+        List<Block> path = new ArrayList<>();
+        String current = bestTipHash;
+        while (current != null) {
+            Block block = blocksByHash.get(current);
+            path.add(block);
+            current = block.getParentHash().equals("0".repeat(64)) ? null : block.getParentHash();
+        }
+        State next = new State();
+        // 👇 关键
+        for (var e : faucetBalances.entrySet()) {
+            next.credit(e.getKey(), e.getValue());
+        }
+
+        for (int i = path.size() - 1; i >= 0; i--) {
+            for (Transaction transaction : path.get(i).getTransactions()) {
+                applyTransaction(transaction, next);
+            }
+        }
+        this.state = next;
     }
 
     private boolean validateTxAgainstState(Transaction transaction, State state) {
@@ -128,13 +239,13 @@ public class Blockchain {
         return HexFormat.of().formatHex(pub.getEncoded(true));
     }
 
-    public boolean verifyTxInBlock(long height, String txId, Merkle.Proof proof) {
-        Block block = blocks().get((int) height);
+    public boolean verifyTxInBlock(String blockHash, String txId, Merkle.Proof proof) {
+        Block block = blocksByHash.get(blockHash);
         return Merkle.verifyTxInBlock(txId, proof, block.getTxRoot());
     }
 
-    public Merkle.Proof getTxProof(long height, String txId) {
-        Block block = blocks().get((int) height);
+    public Merkle.Proof getTxProof(String blockHash, String txId) {
+        Block block = blocksByHash.get(blockHash);
 
         List<Merkle.Hash32> leaves = block.getTransactions().stream()
             .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))

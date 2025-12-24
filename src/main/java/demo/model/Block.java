@@ -33,16 +33,20 @@ public class Block {
         return height;
     }
 
-    public String getHash() {
-        return hash;
-    }
-
     public Merkle.Hash32 getTxRoot() {
         return txRoot;
     }
 
     public List<Transaction> getTransactions() {
         return transactions;
+    }
+
+    public String getParentHash() {
+        return parentHash;
+    }
+
+    public String getHash() {
+        return hash;
     }
 
     public String computeHash() {

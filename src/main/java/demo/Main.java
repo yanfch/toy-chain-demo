@@ -40,13 +40,13 @@ public class Main {
         System.out.println("Block mempool: " + bc.getMempool());
 
         // mine new block and package transactions.
-        Block block = bc.mineBlock();
+        Block block = bc.mineOnTip();
         System.out.println("Mined: " + block);
         System.out.println("State after block1: " + bc.getState());
 
         Transaction transaction2 = buildSignedTx(alicePrivateKey, alicePublicKey, aliceAddress, bobAddress, 10, nonce + 1);
         bc.submitTransaction(transaction2);
-        Block block2 = bc.mineBlock();
+        Block block2 = bc.mineOnTip();
         System.out.println("Mined: " + block2);
         System.out.println("State after block2: " + bc.getState());
 
@@ -56,16 +56,16 @@ public class Main {
         String txId = tx.txId();
 
         // full node builds a Merkle proof
-        Merkle.Proof proof = bc.getTxProof(block.getHeight(), txId);
+        Merkle.Proof proof = bc.getTxProof(block.getHash(), txId);
 
         // light client / verifier checks inclusion using txRoot only
-        boolean verified = bc.verifyTxInBlock(block.getHeight(), txId, proof);
+        boolean verified = bc.verifyTxInBlock(block.getHash(), txId, proof);
         System.out.println("SPV verify tx in block " + block.getHeight() + ": " + verified);
 
         System.out.println("State: " + bc.getState());
     }
 
-    private static Transaction buildSignedTx(BigInteger fromPrivate, ECPoint fromPublic, String from, String to, long amount, long nonce) {
+    public static Transaction buildSignedTx(BigInteger fromPrivate, ECPoint fromPublic, String from, String to, long amount, long nonce) {
         String pubHex = Blockchain.pubKeyHex(fromPublic);
 
         // 注意：签名内容必须与 Transaction.signingHash32() 一致
