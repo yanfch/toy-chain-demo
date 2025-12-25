@@ -14,7 +14,9 @@ public class Blockchain {
     private final Map<String, List<String>> childrenByHash = new HashMap<>();
     private final Map<String, Long> scoreByHash = new HashMap<>();
     private final Map<String, Long> faucetBalances = new HashMap<>();
+    private final String genesisHash;
     private String bestTipHash;
+
 
     private final List<Transaction> mempool = new ArrayList<>();
     private State state = new State();
@@ -31,11 +33,16 @@ public class Blockchain {
         blocksByHash.put(genesis.hash, genesis);
         childrenByHash.put(genesis.hash, new ArrayList<>());
         scoreByHash.put(genesis.hash, 0L);
+        genesisHash = genesis.hash;
         bestTipHash = genesis.hash;
     }
 
     public State getState() {
         return state;
+    }
+
+    public Block genesis() {
+        return blocksByHash.get(genesisHash);
     }
 
     public Block tip() {

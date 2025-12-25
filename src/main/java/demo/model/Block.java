@@ -58,6 +58,10 @@ public class Block {
         return Crypto.sha256Hex(sb);
     }
 
+    public BlockHeader header() {
+        return new BlockHeader(this.hash, this.parentHash, this.height);
+    }
+
     @Override
     public String toString() {
         return "Block{" +
