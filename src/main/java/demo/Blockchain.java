@@ -28,7 +28,7 @@ public class Blockchain {
         this.difficulty = Math.max(0, difficulty);
         // genesis
         var emptyRoot = Merkle.merkleRoot(List.of());
-        Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot);
+        Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot, 1L);
         genesis.hash = genesis.computeHash();
         blocksByHash.put(genesis.hash, genesis);
         childrenByHash.put(genesis.hash, new ArrayList<>());
@@ -68,6 +68,10 @@ public class Blockchain {
 
     /** 挖一个块：把 mempool 打包并执行 */
     public Block mineOnTip() {
+        return mineOnTip(1L);
+    }
+
+    public Block mineOnTip(Long work) {
         Block parent = tip();
         long height = parent.getHeight() + 1;
 
@@ -76,7 +80,7 @@ public class Blockchain {
             .toList();
         var root = Merkle.merkleRoot(leaves);
 
-        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root);
+        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root, work);
 
         if (difficulty > 0) {
             String prefix = "0".repeat(difficulty);
@@ -107,6 +111,10 @@ public class Blockchain {
 
     /** 挖块：指定 parent（用于模拟 fork） */
     public Block mineOn(String parentHash) {
+        return mineOn(parentHash, 1L);
+    }
+
+    public Block mineOn(String parentHash, Long work) {
         Block parent = blocksByHash.get(parentHash);
         if (parent == null) {
             throw new IllegalArgumentException("unknown parent: " + parentHash);
@@ -118,7 +126,7 @@ public class Blockchain {
             .toList();
         var root = Merkle.merkleRoot(leaves);
 
-        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root);
+        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root, work);
 
         if (difficulty > 0) {
             String prefix = "0".repeat(difficulty);
@@ -149,10 +157,10 @@ public class Blockchain {
         }
         // parent exists: compute score and try to extend chain
         Long parentScore = scoreByHash.getOrDefault(block.getParentHash(), -1L);
-        long score = parentScore + 1;
-        scoreByHash.put(block.getHash(), score);
+        long cumulativeWork = parentScore + block.getWork();
+        scoreByHash.put(block.getHash(), cumulativeWork);
 
-        if (bestTipHash == null || score > scoreByHash.get(bestTipHash)) {
+        if (bestTipHash == null || cumulativeWork > scoreByHash.get(bestTipHash)) {
             bestTipHash = block.getHash();
             recomputeState();
             processOrphans(block.getHash());
@@ -175,7 +183,7 @@ public class Blockchain {
             long parentScore = scoreByHash.getOrDefault(parentHash, -1L);
             if (parentScore < 0) continue;
 
-            long score = parentScore + 1;
+            long score = parentScore + child.getWork();
             scoreByHash.put(childHash, score);
 
             if (bestTipHash == null || score > scoreByHash.get(bestTipHash)) {
@@ -196,7 +204,6 @@ public class Blockchain {
             current = block.getParentHash().equals("0".repeat(64)) ? null : block.getParentHash();
         }
         State next = new State();
-        // 👇 关键
         for (var e : faucetBalances.entrySet()) {
             next.credit(e.getKey(), e.getValue());
         }
@@ -242,6 +249,14 @@ public class Blockchain {
         return mempool;
     }
 
+    public String getBestTipHash() {
+        return bestTipHash;
+    }
+
+    public Long getScore(String hash) {
+        return scoreByHash.get(hash);
+    }
+
     public static String pubKeyHex(ECPoint pub) {
         return HexFormat.of().formatHex(pub.getEncoded(true));
     }
@@ -265,6 +280,38 @@ public class Blockchain {
         }
 
         throw new IllegalArgumentException("tx not found in block");
+    }
+
+    /**
+     * Build a block WITHOUT adding it to the chain.
+     * Used for testing orphan / arrival-order scenarios.
+     */
+    public Block buildBlock(String parentHash, long work) {
+        Block parent = blocksByHash.get(parentHash);
+
+        // 如果 parent 已知，用 parent.height + 1
+        // 如果 parent 未知（orphan 场景），高度只是占位值
+        long height = (parent != null)
+            ? parent.getHeight() + 1
+            : 0; // orphan 场景下高度并不影响共识（用work）
+
+        List<Merkle.Hash32> leaves = mempool.stream()
+            .map(tx -> new Merkle.Hash32(HexFormat.of().parseHex(tx.txId())))
+            .toList();
+        var root = Merkle.merkleRoot(leaves);
+
+        Block block = new Block(
+            height,
+            parentHash,
+            System.currentTimeMillis(),
+            List.copyOf(mempool),
+            root,
+            work
+        );
+
+        block.nonce = new Random().nextLong(); // for test
+        block.hash = block.computeHash();
+        return block;
     }
 
 }

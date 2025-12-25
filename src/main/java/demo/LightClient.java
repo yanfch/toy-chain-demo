@@ -6,6 +6,16 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
+ * LightClient implements a simplified payment verification (SPV) model.
+ *
+ * It does NOT execute transactions or maintain full state.
+ * Trust is based on:
+ *   - block inclusion (Merkle, assumed external)
+ *   - best chain tracking
+ *   - confirmation depth
+ *
+ * Trust can be REVOKED after reorg.
+ *
  * @author yanfucheng created on 2025-12-25
  */
 public class LightClient {

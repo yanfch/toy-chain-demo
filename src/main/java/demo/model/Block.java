@@ -15,16 +15,18 @@ public class Block {
     private final long timestamp;
     private final List<Transaction> transactions;
     private final Merkle.Hash32 txRoot; // hex string of 32 bytes;
+    private final long work;
 
     public long nonce; // for PoW
     public String hash; // cached
 
-    public Block(long height, String parentHash, long timestamp, List<Transaction> transactions, Merkle.Hash32 txRoot) {
+    public Block(long height, String parentHash, long timestamp, List<Transaction> transactions, Merkle.Hash32 txRoot, long work) {
         this.height = height;
         this.parentHash = parentHash;
         this.timestamp = timestamp;
         this.transactions = transactions;
         this.txRoot = txRoot;
+        this.work = work;
         this.nonce = 0;
         this.hash = "";
     }
@@ -49,11 +51,16 @@ public class Block {
         return hash;
     }
 
+    public long getWork() {
+        return work;
+    }
+
     public String computeHash() {
         String sb = height +
             SPLIT + parentHash +
             SPLIT + timestamp +
             SPLIT + nonce +
+            SPLIT + work +
             SPLIT + Arrays.toString(txRoot.bytes());
         return Crypto.sha256Hex(sb);
     }
