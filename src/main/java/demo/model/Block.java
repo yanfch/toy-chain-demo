@@ -47,6 +47,10 @@ public class Block {
         return parentHash;
     }
 
+    public long getTimestamp() {
+        return timestamp;
+    }
+
     public String getHash() {
         return hash;
     }

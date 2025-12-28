@@ -10,31 +10,48 @@ import java.util.*;
  */
 public class Blockchain {
 
+    private final Map<String, BlockIndex> indexByHash = new HashMap<>();
     private final Map<String, Block> blocksByHash = new HashMap<>();
     private final Map<String, List<String>> childrenByHash = new HashMap<>();
-    private final Map<String, Long> scoreByHash = new HashMap<>();
     private final Map<String, Long> faucetBalances = new HashMap<>();
     private final String genesisHash;
-    private String bestTipHash;
-
+    private BlockIndex bestTip;
 
     private final List<Transaction> mempool = new ArrayList<>();
     private State state = new State();
 
-    // toy PoW：hash 前 difficulty 个 hex 为 '0'
-    private final int difficulty;
+    private int difficulty;
+    private final long expectedBlockTimeMillis;
+    private final int retargetInterval;
 
     public Blockchain(int difficulty) {
+        this(difficulty, 0L, 0);
+    }
+
+    public Blockchain(int difficulty, long expectedBlockTime, int retargetInterval) {
         this.difficulty = Math.max(0, difficulty);
+        this.expectedBlockTimeMillis = expectedBlockTime;
+        this.retargetInterval = retargetInterval;
         // genesis
         var emptyRoot = Merkle.merkleRoot(List.of());
         Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot, 1L);
         genesis.hash = genesis.computeHash();
         blocksByHash.put(genesis.hash, genesis);
         childrenByHash.put(genesis.hash, new ArrayList<>());
-        scoreByHash.put(genesis.hash, 0L);
         genesisHash = genesis.hash;
-        bestTipHash = genesis.hash;
+        BlockIndex genesisIndex = new BlockIndex(
+            genesis.hash,
+            genesis.getParentHash(), // "0".repeat(64)
+            0L,                      // height
+            0L,                      // cumulativeWork
+            null                     // parent
+        );
+        indexByHash.put(genesis.hash, genesisIndex);
+        bestTip = genesisIndex;
+    }
+
+    public int getDifficulty() {
+        return difficulty;
     }
 
     public State getState() {
@@ -46,7 +63,7 @@ public class Blockchain {
     }
 
     public Block tip() {
-        return blocksByHash.get(bestTipHash);
+        return blocksByHash.get(bestTip.hash());
     }
 
     public List<Block> blocks() {
@@ -68,10 +85,14 @@ public class Blockchain {
 
     /** 挖一个块：把 mempool 打包并执行 */
     public Block mineOnTip() {
-        return mineOnTip(1L);
+        return mineOnTip(System.currentTimeMillis(), 1L);
     }
 
-    public Block mineOnTip(Long work) {
+    public Block mineOnTip(long timestampMillis) {
+        return mineOnTip(timestampMillis, 1L);
+    }
+
+    public Block mineOnTip(long timestampMills, Long work) {
         Block parent = tip();
         long height = parent.getHeight() + 1;
 
@@ -80,7 +101,7 @@ public class Blockchain {
             .toList();
         var root = Merkle.merkleRoot(leaves);
 
-        Block block = new Block(height, parent.hash, System.currentTimeMillis(), List.copyOf(mempool), root, work);
+        Block block = new Block(height, parent.hash, timestampMills, List.copyOf(mempool), root, work);
 
         if (difficulty > 0) {
             String prefix = "0".repeat(difficulty);
@@ -162,13 +183,26 @@ public class Blockchain {
             return;
         }
         // parent exists: compute score and try to extend chain
-        Long parentScore = scoreByHash.getOrDefault(block.getParentHash(), -1L);
-        long cumulativeWork = parentScore + block.getWork();
-        scoreByHash.put(block.getHash(), cumulativeWork);
+        BlockIndex parentIndex = indexByHash.get(block.getParentHash());
+        if (parentIndex == null) {
+            return;
+        }
 
-        if (bestTipHash == null || cumulativeWork > scoreByHash.get(bestTipHash)) {
-            bestTipHash = block.getHash();
+        long cumulativeWork = parentIndex.cumulativeWork() + block.getWork();
+
+        BlockIndex index = new BlockIndex(
+            block.getHash(),
+            block.getParentHash(),
+            parentIndex.height() + 1,
+            cumulativeWork,
+            parentIndex
+        );
+
+        indexByHash.put(block.getHash(), index);
+        if (bestTip == null || index.cumulativeWork() > bestTip.cumulativeWork()) {
+            bestTip = index;
             recomputeState();
+            maybeRetargetDifficulty(block);
             processOrphans(block.getHash());
         }
     }
@@ -178,21 +212,32 @@ public class Blockchain {
         if (children == null) return;
 
         for (String childHash : children) {
-            if (scoreByHash.containsKey(childHash)) {
-                continue; // already processed
-            }
             Block child = blocksByHash.get(childHash);
             if (child == null) {
                 continue;
             }
-            long parentScore = scoreByHash.getOrDefault(parentHash, -1L);
-            if (parentScore < 0) continue;
 
-            long score = parentScore + child.getWork();
-            scoreByHash.put(childHash, score);
+            BlockIndex parentIndex = indexByHash.get(parentHash);
+            if (parentIndex == null) {
+                continue;
+            }
 
-            if (bestTipHash == null || score > scoreByHash.get(bestTipHash)) {
-                bestTipHash = childHash;
+            if (indexByHash.containsKey(childHash)) {
+                continue;
+            }
+
+            long cumulativeWork = parentIndex.cumulativeWork() + child.getWork();
+            BlockIndex childIndex = new BlockIndex(
+                childHash,
+                parentHash,
+                parentIndex.height() + 1,
+                cumulativeWork,
+                parentIndex
+            );
+            indexByHash.put(childHash, childIndex);
+
+            if (bestTip == null || childIndex.cumulativeWork() > bestTip.cumulativeWork()) {
+                bestTip = childIndex;
                 recomputeState();
             }
             processOrphans(childHash);
@@ -201,11 +246,11 @@ public class Blockchain {
 
     private void recomputeState() {
         List<Block> path = new ArrayList<>();
-        String current = bestTipHash;
+        BlockIndex current = bestTip;
         while (current != null) {
-            Block block = blocksByHash.get(current);
+            Block block = blocksByHash.get(current.hash());
             path.add(block);
-            current = block.getParentHash().equals("0".repeat(64)) ? null : block.getParentHash();
+            current = current.parent();
         }
         State next = new State();
         for (var e : faucetBalances.entrySet()) {
@@ -254,11 +299,11 @@ public class Blockchain {
     }
 
     public String getBestTipHash() {
-        return bestTipHash;
+        return bestTip.hash();
     }
 
     public Long getScore(String hash) {
-        return scoreByHash.get(hash);
+        return indexByHash.get(hash).cumulativeWork();
     }
 
     public static String pubKeyHex(ECPoint pub) {
@@ -316,6 +361,42 @@ public class Blockchain {
         block.nonce = new Random().nextLong(); // for test
         block.hash = block.computeHash();
         return block;
+    }
+
+    private boolean retargetEnabled() {
+        return expectedBlockTimeMillis > 0 && retargetInterval > 0;
+    }
+
+    private void maybeRetargetDifficulty(Block newBlock) {
+        if (!retargetEnabled()) return;
+
+        long height = newBlock.getHeight();
+        if (height <= 0) return;
+        if (height % retargetInterval != 0) return;
+
+        // 向上回溯 retargetInterval 个 block（在当前 best chain 上）
+        Block cursor = newBlock;
+        for (int i = 0; i < retargetInterval; i++) {
+            String p = cursor.getParentHash();
+            if (p == null || p.equals("0".repeat(64))) return;
+            Block parent = blocksByHash.get(p);
+            if (parent == null) return;
+            cursor = parent;
+        }
+
+        long actualTime = newBlock.getTimestamp() - cursor.getTimestamp();
+        long expectedTime = expectedBlockTimeMillis * retargetInterval;
+        if (expectedTime <= 0) return;
+
+        double ratio = (double) actualTime / (double) expectedTime;
+
+        if (ratio < 0.5d) {
+            // 太快 → 调难
+            difficulty += 1;
+        } else if (ratio > 2.0d) {
+            // 太慢 → 调易（下限 0）
+            difficulty = Math.max(0, difficulty - 1);
+        }
     }
 
 }
