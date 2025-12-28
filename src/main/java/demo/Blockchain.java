@@ -148,11 +148,17 @@ public class Blockchain {
     }
 
     public void addBlock(Block block) {
+        if (difficulty > 0) {
+            String prefix = "0".repeat(difficulty);
+            if (!block.getHash().startsWith(prefix)) {
+                throw new IllegalArgumentException("invalid PoW: " + block.getHash());
+            }
+        }
+
         blocksByHash.put(block.getHash(), block);
         childrenByHash.computeIfAbsent(block.getParentHash(), k -> new ArrayList<>()).add(block.getHash());
 
         if (!blocksByHash.containsKey(block.getParentHash())) {
-            // orphan block：先缓存，等待 parent 到来
             return;
         }
         // parent exists: compute score and try to extend chain
@@ -167,7 +173,6 @@ public class Blockchain {
         }
     }
 
-    /** 当某个 parent 到达后，递归处理之前缓存的 orphan 子块 */
     private void processOrphans(String parentHash) {
         List<String> children = childrenByHash.get(parentHash);
         if (children == null) return;
@@ -190,7 +195,6 @@ public class Blockchain {
                 bestTipHash = childHash;
                 recomputeState();
             }
-            // 递归处理更深层 orphan
             processOrphans(childHash);
         }
     }
