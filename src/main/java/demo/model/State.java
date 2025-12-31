@@ -33,6 +33,14 @@ public class State {
         nonce.put(address, n);
     }
 
+    public void setBalance(String address, Long value) {
+        if (value == null || value <= 0) {
+            balance.remove(address);
+        } else {
+            balance.put(address, value);
+        }
+    }
+
     public State copy() {
         State s = new State();
         s.balance.putAll(this.balance);

@@ -15,13 +15,17 @@ public class TestKeys {
         String address
     ) {}
 
-    // Deterministic test accounts (DO NOT use in production)
+    // Deterministic test accounts
     public static TestAccount alice() {
         return fromPrivateKeyHex("1");
     }
 
     public static TestAccount bob() {
         return fromPrivateKeyHex("2");
+    }
+
+    public static TestAccount carol() {
+        return fromPrivateKeyHex("3");
     }
 
     public static TestAccount fromPrivateKeyHex(String hex) {

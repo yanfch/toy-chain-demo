@@ -200,8 +200,16 @@ public class Blockchain {
 
         indexByHash.put(block.getHash(), index);
         if (bestTip == null || index.cumulativeWork() > bestTip.cumulativeWork()) {
+            BlockIndex oldTip = bestTip;
             bestTip = index;
-            recomputeState();
+
+            if (oldTip != null && oldTip.hash().equals(parentIndex.hash())) {
+                UndoLog undo = applyBlock(block, state);
+                index.setUndo(undo);
+            } else {
+                handleReorg(oldTip, index);
+            }
+
             maybeRetargetDifficulty(block);
             processOrphans(block.getHash());
         }
@@ -237,13 +245,17 @@ public class Blockchain {
             indexByHash.put(childHash, childIndex);
 
             if (bestTip == null || childIndex.cumulativeWork() > bestTip.cumulativeWork()) {
+                BlockIndex oldTip = bestTip;
                 bestTip = childIndex;
-                recomputeState();
+                if (oldTip != null) {
+                    handleReorg(oldTip, childIndex);
+                }
             }
             processOrphans(childHash);
         }
     }
 
+    @Deprecated
     private void recomputeState() {
         List<Block> path = new ArrayList<>();
         BlockIndex current = bestTip;
@@ -397,6 +409,90 @@ public class Blockchain {
             // 太慢 → 调易（下限 0）
             difficulty = Math.max(0, difficulty - 1);
         }
+    }
+
+    private UndoLog applyBlock(Block block, State state) {
+        UndoLog undo = new UndoLog();
+
+        for (Transaction tx : block.getTransactions()) {
+            recordBeforeState(tx, state, undo);
+            applyTransaction(tx, state);
+        }
+
+        return undo;
+    }
+
+    private void recordBeforeState(Transaction tx, State state, UndoLog undo) {
+        String from = tx.from();
+        String to = tx.to();
+
+        undo.balanceBefore.putIfAbsent(from, state.balanceOf(from));
+        undo.nonceBefore.putIfAbsent(from, state.nonceOf(from));
+
+        undo.balanceBefore.putIfAbsent(to, state.balanceOf(to));
+    }
+
+    private void undoBlock(BlockIndex index, State state) {
+        UndoLog undo = index.undo();
+        if (undo == null) return;
+
+        for (var e : undo.balanceBefore.entrySet()) {
+            state.setBalance(e.getKey(), e.getValue());
+        }
+        for (var e : undo.nonceBefore.entrySet()) {
+            state.setNonce(e.getKey(), e.getValue());
+        }
+    }
+
+    private void redoBlock(BlockIndex index, State state) {
+        Block block = blocksByHash.get(index.hash());
+        if (block == null) return;
+
+        UndoLog undo = applyBlock(block, state);
+        index.setUndo(undo);
+    }
+
+    private void handleReorg(BlockIndex oldTip, BlockIndex newTip) {
+        // 1. 找最近公共祖先（fork point）
+        BlockIndex fork = findForkPoint(oldTip, newTip);
+
+        // 2. undo 旧主链（oldTip -> fork，不包含 fork）
+        BlockIndex cur = oldTip;
+        while (cur != fork) {
+            undoBlock(cur, state);
+            cur = cur.parent();
+        }
+
+        // 3. 收集新链需要 apply 的 blocks（fork -> newTip）
+        List<BlockIndex> toApply = new ArrayList<>();
+        cur = newTip;
+        while (cur != fork) {
+            toApply.add(cur);
+            cur = cur.parent();
+        }
+        Collections.reverse(toApply);
+
+        // 4. redo 新主链
+        for (BlockIndex idx : toApply) {
+            redoBlock(idx, state);
+        }
+    }
+
+    private BlockIndex findForkPoint(BlockIndex a, BlockIndex b) {
+        Set<String> visited = new HashSet<>();
+        BlockIndex cur = a;
+        while (cur != null) {
+            visited.add(cur.hash());
+            cur = cur.parent();
+        }
+        cur = b;
+        while (cur != null) {
+            if (visited.contains(cur.hash())) {
+                return cur;
+            }
+            cur = cur.parent();
+        }
+        return null; // 理论上 genesis 一定会命中
     }
 
 }
