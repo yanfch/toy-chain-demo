@@ -1,0 +1,237 @@
+# Toy Blockchain – Incremental Client Evolution (MVP1–MVP9)
+
+## Project Goal
+
+This project is not intended to build a production-ready blockchain.
+Instead, it is a **learning-oriented blockchain client**, designed to
+systematically explore how a real blockchain client evolves step by step.
+
+The main goals are:
+
+- Understand the responsibilities of a blockchain *client*, not just protocol rules
+- Incrementally introduce real-world concepts:
+    - forks / reorgs
+    - proof of work
+    - cumulative work fork-choice
+    - undo / redo
+    - snapshot / replay
+- Clearly separate **consensus data** (blocks, indexes)
+  from **execution data** (state, snapshots)
+- End with a restartable, reorg-aware client core
+
+Each MVP exists because the previous one exposed a real limitation.
+
+---
+
+## MVP Evolution Overview
+
+| MVP | Focus | Problem Solved |
+|----|------|----------------|
+| MVP1 | Basic Chain | Minimal blockchain structure |
+| MVP2 | Transactions & State | Executable state transitions |
+| MVP3 | Fork / Reorg | Multiple competing chains |
+| MVP4 | Confirmation | Transaction stability |
+| MVP5 | Cumulative Work | Correct fork-choice |
+| MVP6 | Proof of Work | Block spam resistance |
+| MVP7 | Difficulty Retarget | Stable block production |
+| MVP8 | Undo / Redo | Efficient reorg handling |
+| MVP9 | Snapshot / Replay | Cold restart recovery |
+
+---
+
+## MVP1 – Basic Chain
+
+**Problem**
+
+What is the smallest structure required to form a blockchain?
+
+**Design**
+
+- Block with hash, parent, height
+- Linear chain with a genesis block
+
+**Capabilities**
+
+- Sequential block production
+- Parent validation
+- Best tip tracking
+
+---
+
+## MVP2 – Transactions & State
+
+**Problem**
+
+Blocks alone have no meaning without state changes.
+
+**Design**
+
+- Transaction model (from, to, amount, nonce, signature)
+- Account-based state
+- Transaction validation and execution
+
+**Capabilities**
+
+- Blocks carry transactions
+- State evolves with blocks
+- Basic double-spend protection
+
+---
+
+## MVP3 – Fork / Reorg
+
+**Problem**
+
+Multiple valid blocks may exist at the same height.
+
+**Design**
+
+- DAG-style block organization
+- Parent / children relationships
+- Orphan block handling
+
+**Capabilities**
+
+- Forked chains
+- Reorg foundation
+- Late parent resolution
+
+---
+
+## MVP4 – Confirmation
+
+**Problem**
+
+Latest blocks are unstable under reorg.
+
+**Design**
+
+- Confirmation depth concept
+- Light-client style validation
+
+**Capabilities**
+
+- Pending vs confirmed transactions
+- Explanation of confirmation security
+
+---
+
+## MVP5 – Cumulative Work
+
+**Problem**
+
+The longest chain is not always the most secure.
+
+**Design**
+
+- Per-block work
+- Cumulative work fork-choice
+
+**Capabilities**
+
+- Heaviest chain selection
+- Short but stronger chains can win
+
+---
+
+## MVP6 – Proof of Work
+
+**Problem**
+
+Block creation must be economically costly.
+
+**Design**
+
+- Difficulty target
+- Nonce-based PoW
+
+**Capabilities**
+
+- Invalid PoW rejection
+- Spam resistance
+
+---
+
+## MVP7 – Difficulty Retarget
+
+**Problem**
+
+Fixed difficulty leads to unstable block times.
+
+**Design**
+
+- Retarget interval
+- Time-based difficulty adjustment
+
+**Capabilities**
+
+- Stable block production
+- Adaptive security
+
+---
+
+## MVP8 – Undo / Redo
+
+**Problem**
+
+Recomputing state on reorg is too expensive.
+
+**Design**
+
+- Undo logs per block
+- Deterministic redo
+
+**Capabilities**
+
+- Fast reorg switching
+- Reversible state transitions
+
+---
+
+## MVP9 – Snapshot / Replay
+
+**Problem**
+
+State is lost on node restart.
+
+**Design**
+
+- Absolute state snapshots
+- Replay engine
+- Multi-snapshot storage
+- Reorg-aware snapshot fallback
+
+**Key Principles**
+
+- Snapshots are not consensus data
+- Snapshot must be ancestor of the canonical chain
+- Replay starts strictly after snapshot height
+
+**Capabilities**
+
+- Cold restart recovery
+- Snapshot fallback under reorg
+- Restart-safe state reconstruction
+
+---
+
+## Current State (After MVP9)
+
+As of MVP9, the client supports:
+
+- PoW-based fork-choice with cumulative work
+- Safe reorg handling with undo / redo
+- Snapshot-based cold restart recovery
+- Clear separation of consensus and execution data
+
+---
+
+## Planned Next Steps
+
+- MVP10: BlockStore (persistent block storage)
+- MVP11: Snapshot + undo optimization
+- MVP12: P2P networking and synchronization
+
+---
+
+**This project emphasizes correctness, clarity, and incremental reasoning over completeness.**
