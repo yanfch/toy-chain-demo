@@ -1,0 +1,270 @@
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP9）
+
+## 项目学习目标（Why）
+
+这个项目**不是**为了实现一个“可上线的区块链系统”，  
+而是为了**系统性理解一个真实区块链客户端是如何一步一步演进出来的**。
+
+核心学习目标包括：
+
+- 从“最小可运行模型”开始，而不是一开始就做复杂系统
+- 理解区块链**客户端（client）**真正的职责，而不仅是链上协议
+- 逐步引入真实世界中不可避免的复杂性：
+    - fork / reorg
+    - PoW 与难度调整
+    - undo / redo
+    - snapshot / replay
+- 明确区分：
+    - **共识数据**：block / index / fork-choice
+    - **执行数据**：state / snapshot / undo
+
+一句话总结：
+
+> **每一个 MVP，都是为了解决上一个 MVP 在真实环境下必然暴露的问题。**
+
+---
+
+## MVP 演进总览
+
+| MVP | 主题 | 解决的核心问题 |
+|---|---|---|
+| MVP1 | 基础链结构 | 最小区块链模型 |
+| MVP2 | 交易与状态 | 状态如何随区块演进 |
+| MVP3 | Fork / Reorg | 多分支链 |
+| MVP4 | Confirmation | 交易何时可信 |
+| MVP5 | 累计工作量 | 正确的 fork-choice |
+| MVP6 | Proof of Work | 抗垃圾区块 |
+| MVP7 | Difficulty Retarget | 稳定出块 |
+| MVP8 | Undo / Redo | 高效 reorg |
+| MVP9 | Snapshot / Replay | 冷启动恢复 |
+
+---
+
+## MVP1 – 基础链结构（Basic Chain）
+
+**问题：**  
+区块链最少需要什么才能“跑起来”？
+
+**设计：**
+- Block：hash / parent / height
+- Genesis block
+- 单链结构
+
+```
+Genesis -> B1 -> B2 -> B3
+```
+
+**能力：**
+- 顺序出块
+- parent 校验
+- best tip 维护
+
+---
+
+## MVP2 – 交易与状态（Transactions & State）
+
+**MVP1 的不足：**
+- 区块没有“业务含义”
+- 没有状态变化
+
+**设计：**
+- Transaction（from / to / amount / nonce / signature）
+- State（balances / nonces）
+- 基础交易校验
+
+```
+B1: faucet(Alice, 100)
+B2: Alice -> Bob (10)
+```
+
+**能力：**
+- 区块驱动状态变化
+- nonce 防止双花
+
+---
+
+## MVP3 – Fork / Reorg（分叉与重组）
+
+**问题：**
+- 网络中可能同时出现多个合法区块
+
+**设计：**
+- DAG 结构
+- parent / children
+- orphan block 处理
+
+```
+      B2
+     /
+B1 -
+     \
+      C2
+```
+
+**能力：**
+- 多分支链
+- reorg 的结构基础
+
+---
+
+## MVP4 – Confirmation（确认数）
+
+**问题：**
+- 最新区块不稳定，随时可能被 reorg
+
+**设计：**
+- confirmation 概念
+- light client 视角
+
+```
+Tx in B3
+Confirmations = bestTip.height - B3.height
+```
+
+**能力：**
+- pending / confirmed 区分
+- 解释“为什么要等确认数”
+
+---
+
+## MVP5 – 累计工作量（Cumulative Work）
+
+**问题：**
+- 最长链 ≠ 最安全链
+
+**设计：**
+- 每个区块携带 work
+- 累计 work 作为 fork-choice
+
+```
+Chain A: height=5, work=5
+Chain B: height=4, work=10  <- win
+```
+
+**能力：**
+- 正确选择 canonical chain
+
+---
+
+## MVP6 – Proof of Work（工作量证明）
+
+**问题：**
+- 出块成本过低，容易被攻击
+
+**设计：**
+- difficulty
+- nonce
+- hash 校验
+
+```
+hash(block) < target
+```
+
+**能力：**
+- 非法区块拒绝
+- 抗垃圾分支
+
+---
+
+## MVP7 – Difficulty Retarget（难度调整）
+
+**问题：**
+- 固定难度导致出块不稳定
+
+**设计：**
+- retarget interval
+- 时间统计
+- 难度动态调整
+
+```
+actualTime / expectedTime -> adjust difficulty
+```
+
+**能力：**
+- 出块速率稳定
+- PoW 安全性自适应
+
+---
+
+## MVP8 – Undo / Redo（快速 Reorg）
+
+**问题：**
+- reorg 时全量重算 state 成本过高
+
+**设计：**
+- 每个 block 记录 undo log
+- reorg 时 undo / redo
+
+```
+Old chain: A1 -> A2 -> A3
+New chain: A1 -> B2 -> B3
+
+undo A3, A2
+redo B2, B3
+```
+
+**能力：**
+- 快速链切换
+- 状态可逆
+
+---
+
+## MVP9 – Snapshot / Replay（冷启动恢复）
+
+**问题：**
+- 节点重启后 state 丢失
+- 从 genesis replay 成本不可接受
+
+**设计：**
+- Snapshot（绝对 state）
+- ReplayEngine
+- 多 snapshot 存储
+- reorg-aware snapshot fallback
+
+```
+Snapshot @ B3
+Restart
+Replay B4, B5
+```
+
+### 核心原则
+
+- snapshot **不参与共识**
+- snapshot 必须在 canonical chain 上
+- replay 从 snapshot.height + 1 开始
+- 若 snapshot 在 fork 上，自动 fallback
+
+### 关键测试用例
+
+- `restart_should_restore_state_from_snapshot_and_blocks`
+- `snapshot_replay_should_start_strictly_after_snapshot_height`
+- `snapshot_reorg_should_fallback_to_latest_ancestor_snapshot`
+
+**能力：**
+- 冷启动 state 恢复
+- reorg 场景下 snapshot 安全失效
+- 客户端可长期运行并安全重启
+
+---
+
+## 当前状态（After MVP9）
+
+截至 MVP9，客户端已经具备：
+
+- 基于 PoW + cumulative work 的 fork-choice
+- 完整的 reorg 处理（undo / redo）
+- snapshot + replay 冷启动恢复
+- 清晰的职责边界（共识 vs 执行）
+
+---
+
+## 后续演进方向
+
+- MVP10：BlockStore（区块持久化）
+- MVP11：Snapshot + Undo 协作优化
+- MVP12：P2P 网络与同步
+
+---
+
+> 这个项目关注的不是“功能堆叠”，  
+> 而是**每一步设计为什么在真实客户端中不可或缺**。

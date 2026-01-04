@@ -50,6 +50,10 @@ What is the smallest structure required to form a blockchain?
 - Block with hash, parent, height
 - Linear chain with a genesis block
 
+```
+Genesis -> B1 -> B2 -> B3
+```
+
 **Capabilities**
 
 - Sequential block production
@@ -69,6 +73,11 @@ Blocks alone have no meaning without state changes.
 - Transaction model (from, to, amount, nonce, signature)
 - Account-based state
 - Transaction validation and execution
+
+```
+B1: faucet(Alice, 100)
+B2: Alice -> Bob (10)
+```
 
 **Capabilities**
 
@@ -90,6 +99,14 @@ Multiple valid blocks may exist at the same height.
 - Parent / children relationships
 - Orphan block handling
 
+```
+      B2
+     /
+B1 -
+     \
+      C2
+```
+
 **Capabilities**
 
 - Forked chains
@@ -109,6 +126,11 @@ Latest blocks are unstable under reorg.
 - Confirmation depth concept
 - Light-client style validation
 
+```
+Tx in B3
+Confirmations = bestTip.height - B3.height
+```
+
 **Capabilities**
 
 - Pending vs confirmed transactions
@@ -126,6 +148,11 @@ The longest chain is not always the most secure.
 
 - Per-block work
 - Cumulative work fork-choice
+
+```
+Chain A: height=5, work=5
+Chain B: height=4, work=10  <- winner
+```
 
 **Capabilities**
 
@@ -145,6 +172,10 @@ Block creation must be economically costly.
 - Difficulty target
 - Nonce-based PoW
 
+```
+hash(block) < target
+```
+
 **Capabilities**
 
 - Invalid PoW rejection
@@ -163,6 +194,10 @@ Fixed difficulty leads to unstable block times.
 - Retarget interval
 - Time-based difficulty adjustment
 
+```
+actualTime / expectedTime -> adjust difficulty
+```
+
 **Capabilities**
 
 - Stable block production
@@ -180,6 +215,14 @@ Recomputing state on reorg is too expensive.
 
 - Undo logs per block
 - Deterministic redo
+
+```
+Old chain: A1 -> A2 -> A3
+New chain: A1 -> B2 -> B3
+
+undo A3, A2
+redo B2, B3
+```
 
 **Capabilities**
 
@@ -200,6 +243,12 @@ State is lost on node restart.
 - Replay engine
 - Multi-snapshot storage
 - Reorg-aware snapshot fallback
+
+```
+Snapshot @ B3
+Restart
+Replay B4, B5
+```
 
 **Key Principles**
 
