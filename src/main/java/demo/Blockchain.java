@@ -58,12 +58,27 @@ public class Blockchain {
         return state;
     }
 
+    /**
+     * Restore absolute state from snapshot.
+     * Used only during cold start (MVP9).
+     */
+    public void restoreState(State restored) {
+        if (restored == null) {
+            throw new IllegalArgumentException("restored state must not be null");
+        }
+        this.state = restored;
+    }
+
     public Block genesis() {
         return blocksByHash.get(genesisHash);
     }
 
     public Block tip() {
         return blocksByHash.get(bestTip.hash());
+    }
+
+    public BlockIndex getBestTipIndex() {
+        return bestTip;
     }
 
     public List<Block> blocks() {
@@ -318,6 +333,10 @@ public class Blockchain {
         return indexByHash.get(hash).cumulativeWork();
     }
 
+    public BlockIndex getIndexByHash(String blockHash) {
+        return indexByHash.get(blockHash);
+    }
+
     public static String pubKeyHex(ECPoint pub) {
         return HexFormat.of().formatHex(pub.getEncoded(true));
     }
@@ -444,6 +463,10 @@ public class Blockchain {
         }
     }
 
+    public void redoBlock(BlockIndex index) {
+        redoBlock(index, this.state);
+    }
+
     private void redoBlock(BlockIndex index, State state) {
         Block block = blocksByHash.get(index.hash());
         if (block == null) return;
@@ -493,6 +516,28 @@ public class Blockchain {
             cur = cur.parent();
         }
         return null; // 理论上 genesis 一定会命中
+    }
+
+    public void importBlocksFrom(Blockchain other) {
+        this.blocksByHash.clear();
+        this.blocksByHash.putAll(other.blocksByHash);
+
+        this.childrenByHash.clear();
+        deepCopy(other.childrenByHash);
+
+        this.indexByHash.clear();
+        this.indexByHash.putAll(other.indexByHash);
+
+        this.bestTip = other.bestTip;
+    }
+
+    private void deepCopy(Map<String, List<String>> source) {
+        for (Map.Entry<String, List<String>> e : source.entrySet()) {
+            this.childrenByHash.put(
+                e.getKey(),
+                new ArrayList<>(e.getValue())
+            );
+        }
     }
 
 }

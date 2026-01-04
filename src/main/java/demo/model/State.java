@@ -41,6 +41,14 @@ public class State {
         }
     }
 
+    public Map<String, Long> getBalance() {
+        return balance;
+    }
+
+    public Map<String, Long> getNonce() {
+        return nonce;
+    }
+
     public State copy() {
         State s = new State();
         s.balance.putAll(this.balance);
