@@ -160,4 +160,79 @@ public class BlockchainMvp9SnapshotTest {
             "replay must start strictly after snapshot height"
         );
     }
+
+    @Test
+    void snapshot_reorg_should_fallback_to_latest_ancestor_snapshot() {
+        // --- 1. Build original chain ---
+        Blockchain chain = new Blockchain(0);
+
+        TestKeys.TestAccount alice = TestKeys.alice();
+        TestKeys.TestAccount bob = TestKeys.bob();
+
+        chain.faucet(alice.address(), 100);
+        chain.mineOnTip(); // A1
+
+        // A2
+        chain.submitTransaction(
+            TestTx.transfer(alice, bob.address(), 10, 1)
+        );
+        chain.mineOnTip();
+
+        // --- 2. Take first snapshot at A2 ---
+        SnapshotStore store = new InMemorySnapshotStore();
+        StateSnapshotter snapshotter = new StateSnapshotter();
+
+        Snapshot snapshotA2 = snapshotter.take(
+            chain.getBestTipIndex(),
+            chain.getState()
+        );
+        store.save(snapshotA2);
+
+        // A3 (will become forked later)
+        chain.submitTransaction(
+            TestTx.transfer(alice, bob.address(), 10, 2)
+        );
+        chain.mineOnTip();
+
+        // --- 3. Take second snapshot at A3 (fork snapshot) ---
+        Snapshot snapshotA3 = snapshotter.take(
+            chain.getBestTipIndex(),
+            chain.getState()
+        );
+        store.save(snapshotA3);
+
+        // --- 4. Create heavier fork from A2 ---
+        String forkPoint = snapshotA2.getBlockHash();
+
+        // B3
+        chain.mineOn(forkPoint, 3L);
+        // B4
+        chain.mineOn(chain.getBestTipHash(), 3L);
+
+        // At this point, B-chain should be bestTip
+        String canonicalTip = chain.getBestTipHash();
+
+        // --- 5. Simulate restart ---
+        Blockchain restarted = new Blockchain(0);
+        restarted.importBlocksFrom(chain);
+
+        // --- 6. Replay using snapshot fallback ---
+        ReplayEngine replay = new ReplayEngine();
+
+        // selector logic is expected inside replay
+        replay.replayFrom(restarted, store);
+
+        // --- 7. Verify state matches canonical chain ---
+        assertEquals(
+            canonicalTip,
+            restarted.getBestTipHash(),
+            "bestTip after restart must follow canonical chain"
+        );
+
+        assertEquals(
+            chain.getState().balanceOf(alice.address()),
+            restarted.getState().balanceOf(alice.address()),
+            "state must be restored using ancestor snapshot fallback"
+        );
+    }
 }

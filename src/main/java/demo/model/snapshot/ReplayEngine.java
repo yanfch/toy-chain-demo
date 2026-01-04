@@ -13,6 +13,17 @@ import java.util.List;
  */
 public class ReplayEngine {
 
+    public void replayFrom(Blockchain chain, SnapshotStore store) {
+        Snapshot snapshot = selectSnapshot(chain, store);
+
+        if (snapshot == null) {
+            throw new IllegalStateException("no usable snapshot found");
+            // 或：fallback 到 genesis replay（后续再做）
+        }
+
+        replayFrom(chain, snapshot);
+    }
+
     public void replayFrom(Blockchain chain, Snapshot snapshot) {
         // 1) restore state from snapshot (absolute state)
         chain.restoreState(snapshot.toState());
@@ -43,6 +54,35 @@ public class ReplayEngine {
         for (int i = toReplayBackward.size() - 1; i >= 0; i--) {
             chain.redoBlock(toReplayBackward.get(i));
         }
+    }
+
+    private Snapshot selectSnapshot(Blockchain chain, SnapshotStore store) {
+        List<Snapshot> snapshots = store.loadAll();
+
+        // from the newest to oldest
+        for (int i = snapshots.size() - 1; i >= 0; i--) {
+            Snapshot s = snapshots.get(i);
+
+            // snapshot must be on best chain
+            if (isAncestor(chain, s.getBlockHash(), chain.getBestTipHash())) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    private boolean isAncestor(Blockchain chain,
+                               String ancestorHash,
+                               String tipHash) {
+
+        BlockIndex cursor = chain.getIndexByHash(tipHash);
+        while (cursor != null) {
+            if (cursor.hash().equals(ancestorHash)) {
+                return true;
+            }
+            cursor = cursor.parent();
+        }
+        return false;
     }
 
 }
