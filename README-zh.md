@@ -1,4 +1,4 @@
-# Toy Blockchain —— 客户端演进式实现（MVP1–MVP10）
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP11）
 
 ## 项目学习目标（Why）
 
@@ -38,6 +38,7 @@
 | MVP8 | Undo / Redo | 高效 reorg |
 | MVP9 | Snapshot / Replay | 冷启动恢复 |
 | MVP10 | BlockStore | 区块持久化与重启恢复 |
+| MVP11 | Index Rebuild | 索引重建（加载顺序无关） |
 
 ---
 
@@ -285,22 +286,60 @@ Snapshot 恢复
 
 ---
 
-## 当前状态（After MVP10）
+## MVP11 – Index Rebuild（索引重建，顺序无关）
 
-截至 MVP10，客户端已经具备：
+**问题：**  
+在真实网络环境中，区块的到达顺序是不可假设的：
+- 可能先收到子块（orphan-first）
+- 可能乱序加载
+- 可能同时存在多条 fork
+
+如果索引构建依赖加载顺序，将导致 fork-choice 不确定，
+snapshot / undo / replay 等逻辑也将失去语义基础。
+
+**设计：**
+- 将区块视为不可变的共识事实统一加载
+- BlockIndex 作为派生结构整体重建
+- orphan block 视为正常状态，延迟 attach
+- fork-choice 在索引构建完成后统一执行
+
+```
+原始区块集合（BlockStore）
+   ↓
+索引重建（BlockIndex DAG）
+   ↓
+fork-choice（累计工作量）
+```
+
+**核心原则：**
+- Index 是派生结构，不做持久化
+- orphan 是常态，而不是异常
+- fork-choice 必须与区块加载顺序无关
+
+**能力：**
+- 区块乱序 / orphan-first 加载仍可正确恢复链结构
+- fork + orphan + rebuild 后结果确定唯一
+- 为 snapshot / undo / P2P 同步提供稳定语义基础
+
+---
+
+## 当前状态（After MVP11）
+
+截至 MVP11，客户端已经具备：
 
 - 基于 PoW + cumulative work 的 fork-choice
 - 完整的 reorg 处理（undo / redo）
 - snapshot + replay 冷启动恢复
 - 清晰的职责边界（共识 vs 执行）
 - 支持区块持久化（BlockStore）与确定性 Genesis 的重启恢复
+- 支持索引重建（Index Rebuild），区块加载顺序完全无关
 
 ---
 
 ## 后续演进方向
 
-- MVP11：索引重建与加载顺序无关（Index Rebuild）
-- MVP12：P2P 网络与同步
+- MVP12：Snapshot + Undo 协作优化
+- MVP13：P2P 网络与同步
 
 ---
 

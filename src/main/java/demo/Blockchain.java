@@ -557,47 +557,82 @@ public class Blockchain {
         }
     }
 
-    // TODO(MVP11):
-    // Loading blocks from store should be order-independent.
-    // Consider rebuilding block index in two phases or sorting by height.
     public void loadFromBlockStore() {
-        List<Block> all = new ArrayList<>(blockStore.loadAllBlocks());
-        all.sort(Comparator.comparingLong(Block::getHeight)); // 关键：父块先来
-
-        for (Block b : all) {
-            addBlockToIndexOnly(b);
+        // 1. load all blocks into blocksByHash
+        for (Block b : blockStore.loadAllBlocks()) {
+            blocksByHash.put(b.getHash(), b);
         }
+
+        // 2. rebuild index deterministically
+        rebuildIndexFromBlocks();
     }
 
-    // for MVP10
-    private void addBlockToIndexOnly(Block block) {
-        blocksByHash.put(block.getHash(), block);
+    public void rebuildIndexFromBlocks() {
+        // Phase 0: clear existing index (keep blocksByHash)
+        indexByHash.clear();
+        childrenByHash.clear();
 
-        // 建 childrenByHash
-        childrenByHash
-            .computeIfAbsent(block.getParentHash(), k -> new ArrayList<>())
-            .add(block.getHash());
-
-        // parent index
-        BlockIndex parentIndex = indexByHash.get(block.getParentHash());
-        if (parentIndex == null) {
-            // orphan during load: just skip, will be handled by order
-            return;
+        // Phase 1: rebuild childrenByHash for all blocks
+        for (Block block : blocksByHash.values()) {
+            childrenByHash
+                .computeIfAbsent(block.getParentHash(), k -> new ArrayList<>())
+                .add(block.getHash());
         }
 
-        long cumulativeWork = parentIndex.cumulativeWork() + block.getWork();
-        BlockIndex index = new BlockIndex(
-            block.getHash(),
-            block.getParentHash(),
-            parentIndex.height() + 1,
-            cumulativeWork,
-            parentIndex
-        );
-        indexByHash.put(block.getHash(), index);
+        // Phase 2: initialize genesis index
+        Block genesis = blocksByHash.get(genesisHash);
+        if (genesis == null) {
+            throw new IllegalStateException("genesis block missing");
+        }
 
-        // fork-choice
-        if (bestTip == null || index.cumulativeWork() > bestTip.cumulativeWork()) {
-            bestTip = index;
+        BlockIndex genesisIndex = new BlockIndex(
+            genesis.hash,
+            genesis.getParentHash(),
+            0L,
+            0L,
+            null
+        );
+        indexByHash.put(genesis.hash, genesisIndex);
+
+        // Phase 3: BFS attach children (order-independent)
+        Queue<BlockIndex> queue = new ArrayDeque<>();
+        queue.add(genesisIndex);
+
+        while (!queue.isEmpty()) {
+            BlockIndex parentIndex = queue.poll();
+            String parentHash = parentIndex.hash();
+
+            List<String> children = childrenByHash.getOrDefault(parentHash, List.of());
+            for (String childHash : children) {
+                if (indexByHash.containsKey(childHash)) {
+                    continue;
+                }
+
+                Block child = blocksByHash.get(childHash);
+                if (child == null) {
+                    continue;
+                }
+
+                long cumulativeWork = parentIndex.cumulativeWork() + child.getWork();
+                BlockIndex childIndex = new BlockIndex(
+                    child.getHash(),
+                    child.getParentHash(),
+                    parentIndex.height() + 1,
+                    cumulativeWork,
+                    parentIndex
+                );
+
+                indexByHash.put(childHash, childIndex);
+                queue.add(childIndex);
+            }
+        }
+
+        // Phase 4: fork-choice (select best tip)
+        bestTip = genesisIndex;
+        for (BlockIndex idx : indexByHash.values()) {
+            if (idx.cumulativeWork() > bestTip.cumulativeWork()) {
+                bestTip = idx;
+            }
         }
     }
 

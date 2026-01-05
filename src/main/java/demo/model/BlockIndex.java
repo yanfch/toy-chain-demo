@@ -55,4 +55,29 @@ public class BlockIndex {
         this.undo = undo;
     }
 
+    public boolean isAncestorOf(BlockIndex other) {
+        BlockIndex cur = other;
+        while (cur != null) {
+            if (cur == this) {
+                return true;
+            }
+            cur = cur.parent();
+        }
+        return false;
+    }
+
+    public int distanceTo(BlockIndex other) {
+        int distance = 0;
+        BlockIndex cur = other;
+
+        while (cur != null) {
+            if (cur == this) {
+                return distance;
+            }
+            cur = cur.parent();
+            distance++;
+        }
+        return -1;
+    }
+
 }

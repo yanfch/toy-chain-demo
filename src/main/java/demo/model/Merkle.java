@@ -49,7 +49,7 @@ public final class Merkle {
             depth++;
         }
         System.out.println("Root: " + HexFormat.of().formatHex(level.get(0).bytes()));
-        return level.get(0);
+        return level.getFirst();
     }
 
     /** Build a proof for leafIndex. */

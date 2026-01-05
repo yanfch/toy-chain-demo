@@ -1,4 +1,4 @@
-# Toy Blockchain – Incremental Client Evolution (MVP1–MVP10)
+# Toy Blockchain – Incremental Client Evolution (MVP1–MVP11)
 
 ## Project Goal
 
@@ -37,6 +37,7 @@ Each MVP exists because the previous one exposed a real limitation.
 | MVP8 | Undo / Redo | Efficient reorg handling |
 | MVP9 | Snapshot / Replay | Cold restart recovery |
 | MVP10 | BlockStore | Persistent block recovery |
+| MVP11 | Index Rebuild | Order-independent block index |
 
 ---
 
@@ -305,22 +306,63 @@ Replay remaining blocks
 
 ---
 
-## Current State (After MVP10)
+## MVP11 – Index Rebuild (Order-Independent)
 
-As of MVP10, the client supports:
+**Problem**
+
+Block arrival order cannot be trusted in real networks.
+Blocks may arrive out of order, as orphans, or across forks.
+
+Index construction must therefore be deterministic and
+independent of block load order.
+
+**Design**
+
+- Rebuild BlockIndex entirely from stored blocks
+- Treat blocks as immutable consensus facts
+- Attach blocks only when parent is present
+- Perform fork-choice as a separate phase
+
+```
+Raw Blocks
+   ↓
+Rebuild BlockIndex (DAG)
+   ↓
+Fork-choice (cumulative work)
+```
+
+**Key Principles**
+
+- Index is a derived structure, not persisted state
+- Orphan blocks are normal, not exceptional
+- Fork-choice must not depend on build order
+
+**Capabilities**
+
+- Order-independent block loading
+- Correct orphan attachment
+- Deterministic fork-choice
+- Stable foundation for snapshot, undo, and P2P sync
+
+---
+
+## Current State (After MVP11)
+
+As of MVP11, the client supports:
 
 - PoW-based fork-choice with cumulative work
 - Safe reorg handling with undo / redo
 - Snapshot-based cold restart recovery
 - Persistent block storage with deterministic genesis
 - Clear separation of consensus and execution data
+- Order-independent BlockIndex rebuild with deterministic fork-choice
 
 ---
 
 ## Planned Next Steps
 
-- MVP11: Snapshot + undo optimization
-- MVP12: P2P networking and synchronization
+- MVP12: Snapshot + undo optimization
+- MVP13: P2P networking and synchronization
 
 ---
 

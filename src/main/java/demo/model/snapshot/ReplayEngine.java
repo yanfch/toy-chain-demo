@@ -33,21 +33,23 @@ public class ReplayEngine {
         if (cursor == null) {
             throw new IllegalStateException("snapshot block not found in chain: " + snapshot.getBlockHash());
         }
-        // 3) walk backward from best tip to cursor, collecting blocks to replay
+        // 3) validate snapshot position and compute replay distance
         BlockIndex tip = chain.getBestTipIndex();
 
-        List<BlockIndex> toReplayBackward = new ArrayList<>();
-        BlockIndex p = tip;
-
-        // move up until we reach the same height as cursor
-        while (p != null && p.height() > cursor.height()) {
-            toReplayBackward.add(p);
-            p = p.parent();
+        if (!cursor.isAncestorOf(tip)) {
+            throw new IllegalStateException("snapshot is not ancestor of best tip");
         }
 
-        // 4) cursor must be ancestor of tip (same height must match hash)
-        if (p == null || !p.hash().equals(cursor.hash())) {
-            throw new IllegalStateException("snapshot is not ancestor of best tip");
+        // replayCount blocks strictly after snapshot up to best tip
+        int replayCount = cursor.distanceTo(tip);
+
+        // 4) collect blocks to replay (from tip backward)
+        List<BlockIndex> toReplayBackward = new ArrayList<>(replayCount);
+        BlockIndex p = tip;
+
+        for (int i = 0; i < replayCount; i++) {
+            toReplayBackward.add(p);
+            p = p.parent();
         }
 
         // 5) replay in forward order (from cursor+1 up to tip)
@@ -63,26 +65,14 @@ public class ReplayEngine {
         for (int i = snapshots.size() - 1; i >= 0; i--) {
             Snapshot s = snapshots.get(i);
 
-            // snapshot must be on best chain
-            if (isAncestor(chain, s.getBlockHash(), chain.getBestTipHash())) {
+            BlockIndex snapshotIndex = chain.getIndexByHash(s.getBlockHash());
+            BlockIndex bestTip = chain.getBestTipIndex();
+
+            if (snapshotIndex != null && snapshotIndex.isAncestorOf(bestTip)) {
                 return s;
             }
         }
         return null;
-    }
-
-    private boolean isAncestor(Blockchain chain,
-                               String ancestorHash,
-                               String tipHash) {
-
-        BlockIndex cursor = chain.getIndexByHash(tipHash);
-        while (cursor != null) {
-            if (cursor.hash().equals(ancestorHash)) {
-                return true;
-            }
-            cursor = cursor.parent();
-        }
-        return false;
     }
 
 }
