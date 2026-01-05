@@ -1,4 +1,4 @@
-# Toy Blockchain – Incremental Client Evolution (MVP1–MVP9)
+# Toy Blockchain – Incremental Client Evolution (MVP1–MVP10)
 
 ## Project Goal
 
@@ -36,6 +36,7 @@ Each MVP exists because the previous one exposed a real limitation.
 | MVP7 | Difficulty Retarget | Stable block production |
 | MVP8 | Undo / Redo | Efficient reorg handling |
 | MVP9 | Snapshot / Replay | Cold restart recovery |
+| MVP10 | BlockStore | Persistent block recovery |
 
 ---
 
@@ -264,20 +265,60 @@ Replay B4, B5
 
 ---
 
-## Current State (After MVP9)
+## MVP10 – BlockStore (Persistent Blocks)
 
-As of MVP9, the client supports:
+**Problem**
+
+Snapshots alone are insufficient to reconstruct the blockchain after restart.
+A real client must persist **consensus facts (blocks)** independently of execution state.
+
+**Design**
+
+- BlockStore abstraction for persistent block storage
+- Deterministic genesis configuration
+- Index-only chain reconstruction on startup
+- Snapshot + replay layered on top of stored blocks
+
+```
+BlockStore
+   ↓
+BlockIndex / Fork-choice
+   ↓
+Snapshot restore
+   ↓
+Replay remaining blocks
+```
+
+**Key Principles**
+
+- Blocks are consensus facts and must be persisted
+- State is reconstructed via replay, never trusted blindly
+- Loading blocks must not execute transactions
+
+**Capabilities**
+
+- Cold restart without external block injection
+- Reorg-safe restart recovery
+- Strict separation of:
+  - consensus data (blocks, indexes)
+  - execution data (state, snapshots)
+
+---
+
+## Current State (After MVP10)
+
+As of MVP10, the client supports:
 
 - PoW-based fork-choice with cumulative work
 - Safe reorg handling with undo / redo
 - Snapshot-based cold restart recovery
+- Persistent block storage with deterministic genesis
 - Clear separation of consensus and execution data
 
 ---
 
 ## Planned Next Steps
 
-- MVP10: BlockStore (persistent block storage)
 - MVP11: Snapshot + undo optimization
 - MVP12: P2P networking and synchronization
 

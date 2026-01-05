@@ -1,4 +1,4 @@
-# Toy Blockchain —— 客户端演进式实现（MVP1–MVP9）
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP10）
 
 ## 项目学习目标（Why）
 
@@ -37,6 +37,7 @@
 | MVP7 | Difficulty Retarget | 稳定出块 |
 | MVP8 | Undo / Redo | 高效 reorg |
 | MVP9 | Snapshot / Replay | 冷启动恢复 |
+| MVP10 | BlockStore | 区块持久化与重启恢复 |
 
 ---
 
@@ -247,21 +248,58 @@ Replay B4, B5
 
 ---
 
-## 当前状态（After MVP9）
+## MVP10 – BlockStore（区块持久化）
 
-截至 MVP9，客户端已经具备：
+**问题：**  
+仅依赖 snapshot 无法完整恢复区块链结构。  
+真实客户端必须将 **共识数据（区块）** 持久化，而不是只保存执行结果。
+
+**设计：**
+- BlockStore 抽象（区块的事实存储）
+- 确定性的 Genesis 配置（跨重启一致）
+- 启动时仅重建区块索引与 fork-choice
+- Snapshot + Replay 作为执行恢复路径
+
+```
+BlockStore
+   ↓
+区块索引 / fork-choice
+   ↓
+Snapshot 恢复
+   ↓
+重放剩余区块
+```
+
+**核心原则：**
+- 区块是共识事实，必须持久化
+- State 只能通过 replay 构建，不能直接信任
+- 加载区块 ≠ 执行区块
+
+**能力：**
+- 节点冷启动无需外部注入区块
+- 重启后可正确恢复 canonical chain
+- 支持 reorg + restart 的一致性恢复
+- 严格分离：
+  - 共识数据（block / index）
+  - 执行数据（state / snapshot）
+
+---
+
+## 当前状态（After MVP10）
+
+截至 MVP10，客户端已经具备：
 
 - 基于 PoW + cumulative work 的 fork-choice
 - 完整的 reorg 处理（undo / redo）
 - snapshot + replay 冷启动恢复
 - 清晰的职责边界（共识 vs 执行）
+- 支持区块持久化（BlockStore）与确定性 Genesis 的重启恢复
 
 ---
 
 ## 后续演进方向
 
-- MVP10：BlockStore（区块持久化）
-- MVP11：Snapshot + Undo 协作优化
+- MVP11：索引重建与加载顺序无关（Index Rebuild）
 - MVP12：P2P 网络与同步
 
 ---

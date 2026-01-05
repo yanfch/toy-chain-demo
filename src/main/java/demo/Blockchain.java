@@ -1,6 +1,8 @@
 package demo;
 
 import demo.model.*;
+import demo.model.blockstore.BlockStore;
+import demo.model.blockstore.InMemoryBlockStore;
 import org.bouncycastle.math.ec.ECPoint;
 
 import java.util.*;
@@ -24,17 +26,31 @@ public class Blockchain {
     private final long expectedBlockTimeMillis;
     private final int retargetInterval;
 
+    private final BlockStore blockStore;
+
     public Blockchain(int difficulty) {
-        this(difficulty, 0L, 0);
+        this(new InMemoryBlockStore(), difficulty, 0L, 0, GenesisConfig.DEFAULT());
     }
 
     public Blockchain(int difficulty, long expectedBlockTime, int retargetInterval) {
+        this(new InMemoryBlockStore(), difficulty, expectedBlockTime, retargetInterval, GenesisConfig.DEFAULT());
+    }
+
+    public Blockchain(BlockStore blockStore, int difficulty, long expectedBlockTime, int retargetInterval,
+                      GenesisConfig genesisConfig) {
+        this.blockStore = blockStore;
         this.difficulty = Math.max(0, difficulty);
         this.expectedBlockTimeMillis = expectedBlockTime;
         this.retargetInterval = retargetInterval;
         // genesis
-        var emptyRoot = Merkle.merkleRoot(List.of());
-        Block genesis = new Block(0, "0".repeat(64), System.currentTimeMillis(), List.of(), emptyRoot, 1L);
+        Block genesis = new Block(
+            0,
+            genesisConfig.parentHash(),
+            genesisConfig.timestamp(),
+            List.of(),
+            genesisConfig.txRoot(),
+            genesisConfig.work()
+        );
         genesis.hash = genesis.computeHash();
         blocksByHash.put(genesis.hash, genesis);
         childrenByHash.put(genesis.hash, new ArrayList<>());
@@ -228,6 +244,7 @@ public class Blockchain {
             maybeRetargetDifficulty(block);
             processOrphans(block.getHash());
         }
+        blockStore.saveBlock(block);
     }
 
     private void processOrphans(String parentHash) {
@@ -537,6 +554,50 @@ public class Blockchain {
                 e.getKey(),
                 new ArrayList<>(e.getValue())
             );
+        }
+    }
+
+    // TODO(MVP11):
+    // Loading blocks from store should be order-independent.
+    // Consider rebuilding block index in two phases or sorting by height.
+    public void loadFromBlockStore() {
+        List<Block> all = new ArrayList<>(blockStore.loadAllBlocks());
+        all.sort(Comparator.comparingLong(Block::getHeight)); // 关键：父块先来
+
+        for (Block b : all) {
+            addBlockToIndexOnly(b);
+        }
+    }
+
+    // for MVP10
+    private void addBlockToIndexOnly(Block block) {
+        blocksByHash.put(block.getHash(), block);
+
+        // 建 childrenByHash
+        childrenByHash
+            .computeIfAbsent(block.getParentHash(), k -> new ArrayList<>())
+            .add(block.getHash());
+
+        // parent index
+        BlockIndex parentIndex = indexByHash.get(block.getParentHash());
+        if (parentIndex == null) {
+            // orphan during load: just skip, will be handled by order
+            return;
+        }
+
+        long cumulativeWork = parentIndex.cumulativeWork() + block.getWork();
+        BlockIndex index = new BlockIndex(
+            block.getHash(),
+            block.getParentHash(),
+            parentIndex.height() + 1,
+            cumulativeWork,
+            parentIndex
+        );
+        indexByHash.put(block.getHash(), index);
+
+        // fork-choice
+        if (bestTip == null || index.cumulativeWork() > bestTip.cumulativeWork()) {
+            bestTip = index;
         }
     }
 
