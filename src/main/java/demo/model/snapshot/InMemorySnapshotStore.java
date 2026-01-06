@@ -1,8 +1,11 @@
 package demo.model.snapshot;
 
+import demo.model.BlockIndex;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * @author yanfucheng created on 2025-12-31
@@ -30,6 +33,33 @@ public class InMemorySnapshotStore implements SnapshotStore {
     @Override
     public List<Snapshot> loadAll() {
         return Collections.unmodifiableList(snapshots);
+    }
+
+    @Override
+    public Snapshot findNearestAncestorSnapshot(BlockIndex newTip, Function<String, BlockIndex> indexResolver) {
+
+        if (snapshots.isEmpty() || newTip == null) {
+            return null;
+        }
+
+        Snapshot best = null;
+        long bestHeight = -1;
+
+        for (Snapshot snapshot : snapshots) {
+            BlockIndex snapIdx = indexResolver.apply(snapshot.getBlockHash());
+            if (snapIdx == null) {
+                continue;
+            }
+
+            if (snapIdx.isAncestorOf(newTip)) {
+                if (snapIdx.height() > bestHeight) {
+                    best = snapshot;
+                    bestHeight = snapIdx.height();
+                }
+            }
+        }
+
+        return best;
     }
 
 }

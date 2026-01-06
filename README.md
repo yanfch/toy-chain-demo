@@ -1,4 +1,4 @@
-# Toy Blockchain – Incremental Client Evolution (MVP1–MVP11)
+# Toy Blockchain – Incremental Client Evolution (MVP1–MVP12)
 
 ## Project Goal
 
@@ -15,6 +15,7 @@ The main goals are:
     - cumulative work fork-choice
     - undo / redo
     - snapshot / replay
+    - snapshot-aware reorg optimization
 - Clearly separate **consensus data** (blocks, indexes)
   from **execution data** (state, snapshots)
 - End with a restartable, reorg-aware client core
@@ -38,6 +39,7 @@ Each MVP exists because the previous one exposed a real limitation.
 | MVP9 | Snapshot / Replay | Cold restart recovery |
 | MVP10 | BlockStore | Persistent block recovery |
 | MVP11 | Index Rebuild | Order-independent block index |
+| MVP12 | Snapshot-Aware Reorg Optimization | Efficient reorg using snapshots |
 
 ---
 
@@ -346,9 +348,48 @@ Fork-choice (cumulative work)
 
 ---
 
-## Current State (After MVP11)
+## MVP12 – Snapshot-Aware Reorg Optimization
 
-As of MVP11, the client supports:
+**Problem**
+
+Undoing and redoing long chains during reorg is inefficient when a valid
+state snapshot already exists.
+
+**Design**
+
+- Select the nearest ancestor snapshot of the new best tip during reorg
+- Restore state directly from snapshot
+- Replay blocks forward from snapshot to new tip
+- Fallback to undo/redo when no valid snapshot is available
+
+```
+A1 -> A2 -> A3 -> A4
+        ^
+     Snapshot
+
+Fork:
+A4 -> A5
+A4 -> B5 -> B6  (heavier)
+```
+
+**Key Principles**
+
+- Snapshots are execution artifacts, not consensus facts
+- Snapshot must be an ancestor of the new canonical chain
+- Snapshot selection prefers the highest valid ancestor (nearest snapshot)
+- Snapshot-based reorg must not break correctness guarantees
+
+**Capabilities**
+
+- Efficient reorg handling for deep forks
+- Reduced undo/redo cost
+- Seamless integration with existing fork-choice and undo logic
+
+---
+
+## Current State (After MVP12)
+
+As of MVP12, the client supports:
 
 - PoW-based fork-choice with cumulative work
 - Safe reorg handling with undo / redo
@@ -356,13 +397,14 @@ As of MVP11, the client supports:
 - Persistent block storage with deterministic genesis
 - Clear separation of consensus and execution data
 - Order-independent BlockIndex rebuild with deterministic fork-choice
+- Snapshot-aware reorg with nearest ancestor selection
 
 ---
 
 ## Planned Next Steps
 
-- MVP12: Snapshot + undo optimization
-- MVP13: P2P networking and synchronization
+- MVP13: Snapshot strategy (automatic creation, retention, LRU)
+- MVP14: P2P networking and header-first synchronization
 
 ---
 

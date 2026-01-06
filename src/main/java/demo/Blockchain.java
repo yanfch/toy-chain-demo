@@ -3,6 +3,9 @@ package demo;
 import demo.model.*;
 import demo.model.blockstore.BlockStore;
 import demo.model.blockstore.InMemoryBlockStore;
+import demo.model.snapshot.InMemorySnapshotStore;
+import demo.model.snapshot.Snapshot;
+import demo.model.snapshot.SnapshotStore;
 import org.bouncycastle.math.ec.ECPoint;
 
 import java.util.*;
@@ -27,18 +30,25 @@ public class Blockchain {
     private final int retargetInterval;
 
     private final BlockStore blockStore;
+    private final SnapshotStore snapshotStore;
 
     public Blockchain(int difficulty) {
-        this(new InMemoryBlockStore(), difficulty, 0L, 0, GenesisConfig.DEFAULT());
+        this(new InMemoryBlockStore(), new InMemorySnapshotStore(), difficulty, 0L, 0, GenesisConfig.DEFAULT());
     }
 
     public Blockchain(int difficulty, long expectedBlockTime, int retargetInterval) {
-        this(new InMemoryBlockStore(), difficulty, expectedBlockTime, retargetInterval, GenesisConfig.DEFAULT());
+        this(new InMemoryBlockStore(), new InMemorySnapshotStore(), difficulty, expectedBlockTime, retargetInterval, GenesisConfig.DEFAULT());
     }
 
     public Blockchain(BlockStore blockStore, int difficulty, long expectedBlockTime, int retargetInterval,
                       GenesisConfig genesisConfig) {
+        this(blockStore, new InMemorySnapshotStore(), difficulty, expectedBlockTime, retargetInterval, genesisConfig);
+    }
+
+    public Blockchain(BlockStore blockStore, SnapshotStore snapshotStore, int difficulty, long expectedBlockTime, int retargetInterval,
+                      GenesisConfig genesisConfig) {
         this.blockStore = blockStore;
+        this.snapshotStore = snapshotStore;
         this.difficulty = Math.max(0, difficulty);
         this.expectedBlockTimeMillis = expectedBlockTime;
         this.retargetInterval = retargetInterval;
@@ -493,6 +503,14 @@ public class Blockchain {
     }
 
     private void handleReorg(BlockIndex oldTip, BlockIndex newTip) {
+        Snapshot snapshot = snapshotStore.findNearestAncestorSnapshot(newTip, indexByHash::get);
+        if (snapshot != null) {
+            restoreFromSnapshotAndReplay(snapshot, newTip);
+            return;
+        }
+
+        // fallback
+
         // 1. 找最近公共祖先（fork point）
         BlockIndex fork = findForkPoint(oldTip, newTip);
 
@@ -514,6 +532,36 @@ public class Blockchain {
 
         // 4. redo 新主链
         for (BlockIndex idx : toApply) {
+            redoBlock(idx, state);
+        }
+    }
+
+    private void restoreFromSnapshotAndReplay(Snapshot snapshot, BlockIndex newTip) {
+        // 1️⃣ restore state
+        this.state = snapshot.toState();
+
+        // 2️⃣ locate snapshot block index
+        BlockIndex cursor = indexByHash.get(snapshot.getBlockHash());
+        if (cursor == null) {
+            throw new IllegalStateException("snapshot block not found in index");
+        }
+
+        // 3️⃣ collect blocks to replay (backward)
+        List<BlockIndex> toReplayBackward = new ArrayList<>();
+        BlockIndex p = newTip;
+
+        while (p != null && !p.hash().equals(cursor.hash())) {
+            toReplayBackward.add(p);
+            p = p.parent();
+        }
+
+        if (p == null) {
+            throw new IllegalStateException("snapshot is not ancestor of new tip");
+        }
+
+        // 4️⃣ replay forward
+        Collections.reverse(toReplayBackward);
+        for (BlockIndex idx : toReplayBackward) {
             redoBlock(idx, state);
         }
     }

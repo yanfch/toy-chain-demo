@@ -1,4 +1,4 @@
-# Toy Blockchain —— 客户端演进式实现（MVP1–MVP11）
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP12）
 
 ## 项目学习目标（Why）
 
@@ -39,6 +39,7 @@
 | MVP9 | Snapshot / Replay | 冷启动恢复 |
 | MVP10 | BlockStore | 区块持久化与重启恢复 |
 | MVP11 | Index Rebuild | 索引重建（加载顺序无关） |
+| MVP12 | Snapshot-aware Reorg | 使用快照优化分叉重组 |
 
 ---
 
@@ -323,7 +324,42 @@ fork-choice（累计工作量）
 
 ---
 
-## 当前状态（After MVP11）
+## MVP12 – Snapshot-aware Reorg（基于快照的分叉重组优化）
+
+**问题：**  
+在深度分叉（deep reorg）场景下，即使已经存在合法的状态快照，
+客户端仍然需要执行大量 undo / redo，性能和工程体验都不可接受。
+
+**设计：**
+- 在 reorg 发生时，查找 new best tip 的最近祖先 snapshot
+- 若 snapshot 合法（ancestor），直接恢复 snapshot 对应的 state
+- 从 snapshot.height + 1 开始 replay 到 new best tip
+- 若不存在合法 snapshot，则自动 fallback 到 undo / redo
+
+```
+A1 -> A2 -> A3 -> A4
+        ^
+     Snapshot
+
+Fork:
+A4 -> A5
+A4 -> B5 -> B6  (heavier)
+```
+
+**核心原则：**
+- snapshot 是执行优化手段，不参与共识
+- snapshot 必须是 new canonical chain 的祖先
+- 多 snapshot 时，优先选择“最近”的合法 snapshot
+- snapshot-aware reorg 不得破坏原有 undo / redo 语义
+
+**能力：**
+- 深度 reorg 时显著减少状态回滚成本
+- snapshot 与 fork / reorg 安全协作
+- 保持客户端行为确定性与一致性
+
+---
+
+## 当前状态（After MVP12）
 
 截至 MVP11，客户端已经具备：
 
@@ -333,13 +369,14 @@ fork-choice（累计工作量）
 - 清晰的职责边界（共识 vs 执行）
 - 支持区块持久化（BlockStore）与确定性 Genesis 的重启恢复
 - 支持索引重建（Index Rebuild），区块加载顺序完全无关
+- 支持基于最近祖先快照的 reorg 优化（Snapshot-aware Reorg）
 
 ---
 
 ## 后续演进方向
 
-- MVP12：Snapshot + Undo 协作优化
-- MVP13：P2P 网络与同步
+- MVP13：Snapshot 策略（自动生成、保留策略、LRU）
+- MVP14：P2P 网络与同步（header-first / light client）
 
 ---
 
