@@ -1,4 +1,4 @@
-# Toy Blockchain —— 客户端演进式实现（MVP1–MVP12）
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP13）
 
 ## 项目学习目标（Why）
 
@@ -40,6 +40,7 @@
 | MVP10 | BlockStore | 区块持久化与重启恢复 |
 | MVP11 | Index Rebuild | 索引重建（加载顺序无关） |
 | MVP12 | Snapshot-aware Reorg | 使用快照优化分叉重组 |
+| MVP13 | Snapshot 策略与保留 | Snapshot 自动生成与生命周期管理 |
 
 ---
 
@@ -359,9 +360,70 @@ A4 -> B5 -> B6  (heavier)
 
 ---
 
-## 当前状态（After MVP12）
+## MVP13 – Snapshot 策略与保留（Snapshot Strategy & Retention）
 
-截至 MVP11，客户端已经具备：
+**问题：**  
+在 MVP9–MVP12 中，snapshot 主要作为一种“被动的执行优化手段”存在，
+由系统在特定场景（重启 / reorg）中使用。
+但真实区块链客户端还必须解决两个长期运行问题：
+
+- snapshot **什么时候生成**
+- snapshot **如何被管理与淘汰**
+
+---
+
+**设计：**
+
+引入两个独立、可组合的策略接口：
+
+- **SnapshotPolicy**  
+  决定在某个区块成为 canonical best tip 时，
+  是否应该生成 snapshot（例如：每 N 个区块生成一次）
+
+- **SnapshotRetentionPolicy**  
+  决定系统中 snapshot 的保留数量与淘汰策略
+  （例如：最多保留 K 个，超过则删除旧 snapshot）
+
+关键约束：
+
+- snapshot **只允许在 canonical chain（主链）上生成**
+- fork / orphan 分支 **绝不能生成 snapshot**
+- snapshot 策略通过客户端配置（Config）注入，而不是硬编码
+
+```
+Canonical chain:
+B1 -> B2 -> B3 -> B4
+      ^         ^
+   snapshot   snapshot
+
+Fork:
+B3 -> C4   （不生成 snapshot）
+```
+
+---
+
+**核心原则：**
+
+- snapshot 属于 **执行层优化工具**，不参与共识
+- snapshot 的生成必须严格绑定 fork-choice 的最终结果
+- snapshot 策略必须是可配置、可替换的
+- snapshot 的保留策略不得影响系统正确性
+
+---
+
+**能力：**
+
+- snapshot 自动生成（无需手动触发）
+- 支持多种生成策略（如 Every-N-Blocks）
+- 支持 snapshot 保留 / 淘汰策略（如最大数量）
+- fork / reorg 场景下 snapshot 行为安全、确定
+- 为后续 P2P 同步与 light client 提供基础能力
+
+---
+
+## 当前状态（After MVP13）
+
+截至 MVP13，客户端已经具备：
 
 - 基于 PoW + cumulative work 的 fork-choice
 - 完整的 reorg 处理（undo / redo）
@@ -370,12 +432,13 @@ A4 -> B5 -> B6  (heavier)
 - 支持区块持久化（BlockStore）与确定性 Genesis 的重启恢复
 - 支持索引重建（Index Rebuild），区块加载顺序完全无关
 - 支持基于最近祖先快照的 reorg 优化（Snapshot-aware Reorg）
+- 支持 snapshot 自动生成策略（SnapshotPolicy）
+- 支持 snapshot 保留与淘汰策略（SnapshotRetentionPolicy）
 
 ---
 
 ## 后续演进方向
 
-- MVP13：Snapshot 策略（自动生成、保留策略、LRU）
 - MVP14：P2P 网络与同步（header-first / light client）
 
 ---
