@@ -1,4 +1,4 @@
-# Toy Blockchain – Incremental Client Evolution (MVP1–MVP12)
+# Toy Blockchain – Incremental Client Evolution (MVP1–MVP13)
 
 ## Project Goal
 
@@ -40,6 +40,7 @@ Each MVP exists because the previous one exposed a real limitation.
 | MVP10 | BlockStore | Persistent block recovery |
 | MVP11 | Index Rebuild | Order-independent block index |
 | MVP12 | Snapshot-Aware Reorg Optimization | Efficient reorg using snapshots |
+| MVP13 | Snapshot Strategy & Retention | Automatic snapshot creation and lifecycle management |
 
 ---
 
@@ -387,7 +388,48 @@ A4 -> B5 -> B6  (heavier)
 
 ---
 
-## Current State (After MVP12)
+## MVP13 – Snapshot Strategy & Retention
+
+**Problem**
+
+Manual or ad-hoc snapshot creation does not reflect how real blockchain
+clients manage execution state over long-running operation.
+Snapshots must be created automatically and managed according to clear policies.
+
+**Design**
+
+- SnapshotPolicy determines *when* a snapshot should be created
+- SnapshotRetentionPolicy controls *how many* snapshots are kept
+- Snapshot creation is triggered **only when a block becomes the canonical best tip**
+- Forks and orphan blocks must never produce snapshots
+
+```
+Canonical chain:
+B1 -> B2 -> B3 -> B4
+      ^         ^
+   snapshot   snapshot
+
+Fork:
+B3 -> C4   (no snapshot)
+```
+
+**Key Principles**
+
+- Snapshots are execution artifacts, not consensus data
+- Only canonical chain progress may trigger snapshot creation
+- Snapshot strategy is configurable and injectable via client configuration
+- Retention policies must never compromise correctness
+
+**Capabilities**
+
+- Automatic snapshot generation
+- Snapshot retention (e.g. max-count, LRU-style eviction)
+- Fork-safe snapshot handling
+- Clean separation between snapshot *policy*, *storage*, and *execution*
+
+---
+
+## Current State (After MVP13)
 
 As of MVP12, the client supports:
 
@@ -398,12 +440,13 @@ As of MVP12, the client supports:
 - Clear separation of consensus and execution data
 - Order-independent BlockIndex rebuild with deterministic fork-choice
 - Snapshot-aware reorg with nearest ancestor selection
+- Automatic snapshot creation with configurable policies
+- Snapshot retention and eviction strategies
 
 ---
 
 ## Planned Next Steps
 
-- MVP13: Snapshot strategy (automatic creation, retention, LRU)
 - MVP14: P2P networking and header-first synchronization
 
 ---

@@ -61,5 +61,4 @@ public class BlockchainMvp7DifficultyRetargetTest {
             "difficulty should decrease when blocks are mined too slowly"
         );
     }
-
 }

@@ -62,4 +62,8 @@ public class InMemorySnapshotStore implements SnapshotStore {
         return best;
     }
 
+    @Override
+    public void deleteByBlockHash(String blockHash) {
+        snapshots.removeIf(s -> s.getBlockHash().equals(blockHash));
+    }
 }

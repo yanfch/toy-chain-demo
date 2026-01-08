@@ -3,9 +3,8 @@ package demo;
 import demo.model.*;
 import demo.model.blockstore.BlockStore;
 import demo.model.blockstore.InMemoryBlockStore;
-import demo.model.snapshot.InMemorySnapshotStore;
-import demo.model.snapshot.Snapshot;
-import demo.model.snapshot.SnapshotStore;
+import demo.model.config.Config;
+import demo.model.snapshot.*;
 import org.bouncycastle.math.ec.ECPoint;
 
 import java.util.*;
@@ -31,49 +30,63 @@ public class Blockchain {
 
     private final BlockStore blockStore;
     private final SnapshotStore snapshotStore;
+    private final SnapshotPolicy snapshotPolicy;
+    private final SnapshotRetentionPolicy snapshotRetentionPolicy;
+    private final StateSnapshotter snapshotter = new StateSnapshotter();
 
-    public Blockchain(int difficulty) {
-        this(new InMemoryBlockStore(), new InMemorySnapshotStore(), difficulty, 0L, 0, GenesisConfig.DEFAULT());
-    }
-
-    public Blockchain(int difficulty, long expectedBlockTime, int retargetInterval) {
-        this(new InMemoryBlockStore(), new InMemorySnapshotStore(), difficulty, expectedBlockTime, retargetInterval, GenesisConfig.DEFAULT());
-    }
-
-    public Blockchain(BlockStore blockStore, int difficulty, long expectedBlockTime, int retargetInterval,
-                      GenesisConfig genesisConfig) {
-        this(blockStore, new InMemorySnapshotStore(), difficulty, expectedBlockTime, retargetInterval, genesisConfig);
-    }
-
-    public Blockchain(BlockStore blockStore, SnapshotStore snapshotStore, int difficulty, long expectedBlockTime, int retargetInterval,
-                      GenesisConfig genesisConfig) {
+    public Blockchain(BlockStore blockStore, SnapshotStore snapshotStore, Config config) {
         this.blockStore = blockStore;
         this.snapshotStore = snapshotStore;
-        this.difficulty = Math.max(0, difficulty);
-        this.expectedBlockTimeMillis = expectedBlockTime;
-        this.retargetInterval = retargetInterval;
+        this.difficulty = config.difficulty();
+        this.expectedBlockTimeMillis = config.expectedBlockTimeMillis();
+        this.retargetInterval = config.retargetInterval();
+        this.snapshotPolicy = config.snapshotPolicy();
+        this.snapshotRetentionPolicy = config.snapshotRetentionPolicy();
+
         // genesis
         Block genesis = new Block(
             0,
-            genesisConfig.parentHash(),
-            genesisConfig.timestamp(),
+            config.genesisConfig().parentHash(),
+            config.genesisConfig().timestamp(),
             List.of(),
-            genesisConfig.txRoot(),
-            genesisConfig.work()
+            config.genesisConfig().txRoot(),
+            config.genesisConfig().work()
         );
         genesis.hash = genesis.computeHash();
         blocksByHash.put(genesis.hash, genesis);
         childrenByHash.put(genesis.hash, new ArrayList<>());
         genesisHash = genesis.hash;
+
         BlockIndex genesisIndex = new BlockIndex(
             genesis.hash,
-            genesis.getParentHash(), // "0".repeat(64)
-            0L,                      // height
-            0L,                      // cumulativeWork
-            null                     // parent
+            genesis.getParentHash(),
+            0L,
+            0L,
+            null
         );
         indexByHash.put(genesis.hash, genesisIndex);
         bestTip = genesisIndex;
+    }
+
+    public Blockchain(int difficulty) {
+        this(new InMemoryBlockStore(), new InMemorySnapshotStore(), Config.ofDifficulty(difficulty));
+    }
+
+    public Blockchain(int difficulty, long expectedBlockTime, int retargetInterval) {
+        this(new InMemoryBlockStore(), new InMemorySnapshotStore(),
+            Config.ofRetarget(difficulty, expectedBlockTime, retargetInterval));
+    }
+
+    public Blockchain(BlockStore blockStore, int difficulty, long expectedBlockTime, int retargetInterval,
+                      GenesisConfig genesisConfig) {
+        this(blockStore, new InMemorySnapshotStore(),
+            new Config(difficulty, expectedBlockTime, retargetInterval, genesisConfig, null, null));
+    }
+
+    public Blockchain(BlockStore blockStore, SnapshotStore snapshotStore, int difficulty,
+                      long expectedBlockTime, int retargetInterval, GenesisConfig genesisConfig) {
+        this(blockStore, snapshotStore,
+            new Config(difficulty, expectedBlockTime, retargetInterval, genesisConfig, null, null));
     }
 
     public int getDifficulty() {
@@ -250,6 +263,8 @@ public class Blockchain {
             } else {
                 handleReorg(oldTip, index);
             }
+
+            maybeCreateSnapshot(bestTip);
 
             maybeRetargetDifficulty(block);
             processOrphans(block.getHash());
@@ -684,4 +699,12 @@ public class Blockchain {
         }
     }
 
+    private void maybeCreateSnapshot(BlockIndex newTip) {
+        if (!snapshotPolicy.shouldSnapshot(newTip)) {
+            return;
+        }
+        Snapshot snapshot = snapshotter.take(newTip, state);
+        snapshotStore.save(snapshot);
+        snapshotRetentionPolicy.onSnapshotAdded(snapshotStore);
+    }
 }

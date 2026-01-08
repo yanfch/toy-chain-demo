@@ -21,4 +21,5 @@ public interface SnapshotStore {
         Function<String, BlockIndex> indexResolver
     );
 
+    void deleteByBlockHash(String blockHash);
 }
