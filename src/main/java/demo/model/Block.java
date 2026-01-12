@@ -1,5 +1,7 @@
 package demo.model;
 
+import demo.model.header.BlockHeader;
+
 import java.util.Arrays;
 import java.util.List;
 
@@ -69,8 +71,21 @@ public class Block {
         return Crypto.sha256Hex(sb);
     }
 
-    public BlockHeader header() {
-        return new BlockHeader(this.hash, this.parentHash, this.height);
+    public BlockHeader toHeader() {
+        // IMPORTANT:
+        // Header hash must be EXACTLY the block hash.
+        // Do NOT recompute header hash independently.
+        if (this.hash == null || this.hash.isEmpty()) {
+            throw new IllegalStateException("block hash not computed before toHeader()");
+        }
+        return new BlockHeader(
+            this.hash,
+            this.parentHash,
+            this.height,
+            this.timestamp,
+            this.work,
+            this.txRoot
+        );
     }
 
     @Override
@@ -84,5 +99,4 @@ public class Block {
             ", hash='" + hash + '\'' +
             '}';
     }
-
 }

@@ -1,4 +1,4 @@
-# Toy Blockchain —— 客户端演进式实现（MVP1–MVP13）
+# Toy Blockchain —— 客户端演进式实现（MVP1–MVP14）
 
 ## 项目学习目标（Why）
 
@@ -41,6 +41,7 @@
 | MVP11 | Index Rebuild | 索引重建（加载顺序无关） |
 | MVP12 | Snapshot-aware Reorg | 使用快照优化分叉重组 |
 | MVP13 | Snapshot 策略与保留 | Snapshot 自动生成与生命周期管理 |
+| MVP14 | Header-First 同步 / 轻客户端 | 仅基于区块头的 canonical chain 与确认判断 |
 
 ---
 
@@ -439,9 +440,99 @@ B3 -> C4   （不生成 snapshot）
 
 ## 后续演进方向
 
-- MVP14：P2P 网络与同步（header-first / light client）
+> 本项目在 MVP14 **有意识地结束**。
+> 后续如 P2P gossip、mempool、网络传播等内容，
+> 将在新的学习项目中独立展开，而不继续扩展 toy-chain。
 
 ---
 
-> 这个项目关注的不是“功能堆叠”，  
-> 而是**每一步设计为什么在真实客户端中不可或缺**。
+## MVP14 – Header-First 同步 / 轻客户端（Light Client）
+
+**问题背景：**
+
+在真实区块链系统中，客户端不能假设：
+- 自己一定拥有完整区块
+- 一定能够执行所有交易
+- 一定依赖本地 state 判断链的正确性
+
+这在以下场景中尤为重要：
+- 轻客户端（Light Client / SPV）
+- 快速同步（Fast Sync）
+- 仅做确认判断的业务系统（如交易所充值确认）
+
+---
+
+**核心设计思想：**
+
+MVP14 引入 **HeaderChain** 作为新的核心抽象：
+
+> **HeaderChain 是“共识真相”的唯一来源。**
+
+它只基于区块头（BlockHeader）工作，不依赖：
+- 交易执行
+- 状态（State）
+- snapshot / undo
+
+```
+Block（Full Node）
+   └─ toHeader()
+        ↓
+HeaderChain
+   ├─ HeaderIndex（parent / cumulativeWork）
+   ├─ fork-choice（累计工作量）
+   ├─ isOnBestChain
+   └─ isConfirmed
+        ↓
+ConfirmationView（只读视图）
+```
+
+---
+
+**关键原则：**
+
+- **Block hash == Header hash**
+  - header 与 block 必须处在同一 hash 空间
+  - parentHash 语义在 block / header 中完全一致
+- **fork-choice 完全基于 header**
+  - canonical chain 由累计工作量决定
+- **confirmation 是链属性**
+  - confirmations = bestTip.height − block.height
+- **reorg 是常态**
+  - 已确认交易在 reorg 后可能立刻失效
+
+---
+
+**能力总结：**
+
+通过 MVP14，toy-chain 客户端已经具备：
+
+- header-first 的 canonical chain 判断能力
+- 不依赖 state 的交易确认数计算
+- reorg 后确认状态自动失效
+- 清晰的职责分层：
+  - 共识层：HeaderChain
+  - 执行层：Blockchain / State
+  - 业务视图：ConfirmationView
+
+---
+
+**为什么在 MVP14 停止：**
+
+到 MVP14 为止，toy-chain 已经完整覆盖了
+一个真实区块链客户端在 **单机层面** 的核心复杂性：
+
+- fork / reorg
+- 正确的 fork-choice
+- undo / redo
+- snapshot / replay
+- 冷启动 / 重启恢复
+- header-first / light client 模型
+
+继续引入 P2P 网络、gossip、mempool 等内容，
+将更多是 **工程规模扩展**，
+而不会再带来同等密度的架构认知提升。
+
+因此，本项目在 MVP14 **有意识地收官**，
+并将新的学习目标转移到下一个独立项目中。
+
+```

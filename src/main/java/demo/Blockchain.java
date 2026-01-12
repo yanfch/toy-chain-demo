@@ -116,6 +116,47 @@ public class Blockchain {
         return blocksByHash.get(bestTip.hash());
     }
 
+    public Block getBlockByHash(String hash) {
+        return blocksByHash.get(hash);
+    }
+
+    /**
+     * Return the next block hash on the current canonical chain after the given hash.
+     * If the given hash is the best tip or not on the canonical chain, returns null.
+     *
+     * This method is intentionally simple and only serves MVP14 header-first sync.
+     */
+    public String getNextBlockHash(String hash) {
+        BlockIndex index = indexByHash.get(hash);
+        if (index == null) {
+            return null;
+        }
+
+        // walk forward by checking children and picking the one on the best chain
+        List<String> children = childrenByHash.get(hash);
+        if (children == null || children.isEmpty()) {
+            return null;
+        }
+
+        for (String childHash : children) {
+            BlockIndex childIndex = indexByHash.get(childHash);
+            if (childIndex == null) {
+                continue;
+            }
+
+            // canonical chain check: child must be ancestor of bestTip
+            BlockIndex cursor = bestTip;
+            while (cursor != null) {
+                if (cursor.hash().equals(childHash)) {
+                    return childHash;
+                }
+                cursor = cursor.parent();
+            }
+        }
+
+        return null;
+    }
+
     public BlockIndex getBestTipIndex() {
         return bestTip;
     }

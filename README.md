@@ -41,6 +41,7 @@ Each MVP exists because the previous one exposed a real limitation.
 | MVP11 | Index Rebuild | Order-independent block index |
 | MVP12 | Snapshot-Aware Reorg Optimization | Efficient reorg using snapshots |
 | MVP13 | Snapshot Strategy & Retention | Automatic snapshot creation and lifecycle management |
+| MVP14 | Header-First Sync & Light Client | Canonical chain tracking without full blocks |
 
 ---
 
@@ -447,8 +448,97 @@ As of MVP12, the client supports:
 
 ## Planned Next Steps
 
-- MVP14: P2P networking and header-first synchronization
+- (Completed) MVP14: Header-First Synchronization & Light Client Architecture
 
 ---
 
 **This project emphasizes correctness, clarity, and incremental reasoning over completeness.**
+
+---
+
+## MVP14 – Header-First Sync & Light Client Architecture
+
+**Problem**
+
+A blockchain client must be able to reason about the canonical chain
+*without executing transactions or holding full blocks*.
+This is required for:
+- light clients (SPV)
+- fast sync
+- confirmation tracking independent of execution state
+
+Earlier MVPs mixed block execution, confirmation logic, and fork-choice,
+making it difficult to reason about client correctness under reorg.
+
+---
+
+**Design**
+
+MVP14 introduces a strict separation between:
+
+- **Block execution (Full Node concern)**
+- **Chain truth (Header-only consensus view)**
+
+A new `HeaderChain` becomes the *single source of truth* for:
+
+- canonical chain selection
+- fork-choice (based on cumulative work)
+- confirmation depth
+
+```
+Block (Full Node)
+   └─ toHeader()
+        ↓
+HeaderChain
+   ├─ HeaderIndex (parent, cumulativeWork)
+   ├─ bestTip (heaviest chain)
+   ├─ isOnBestChain()
+   └─ isConfirmed()
+        ↓
+ConfirmationView (read-only)
+```
+
+---
+
+**Key Principles**
+
+- **Block hash == Header hash**
+  - Headers must live in the same hash space as blocks
+  - Parent linkage must be consistent across block and header views
+- **Fork-choice is header-only**
+  - Execution state does not influence canonical chain selection
+- **Confirmation is a chain property**
+  - confirmations = `bestTip.height - block.height`
+- **Reorg is always possible**
+  - Confirmations may be invalidated if a heavier fork appears
+
+---
+
+**Capabilities**
+
+- Header-first synchronization
+- Light-client style confirmation tracking
+- Reorg-safe confirmation invalidation
+- Clean separation between:
+  - consensus truth (`HeaderChain`)
+  - execution (`Blockchain`)
+  - business view (`ConfirmationView`)
+
+---
+
+**Why MVP14 is a Stopping Point**
+
+At this stage, the client has achieved:
+
+- Correct fork-choice under PoW
+- Deterministic reorg behavior
+- Snapshot-aware execution
+- Restart-safe state recovery
+- Header-only canonical chain reasoning
+
+Further work (P2P gossip, mempool, networking) would increase code size
+but not fundamentally change the client architecture.
+
+This MVP intentionally concludes the **core client evolution**.
+
+---
